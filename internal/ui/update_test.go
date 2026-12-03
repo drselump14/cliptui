@@ -87,7 +87,17 @@ func TestPinFilteredThenDelete(t *testing.T) {
 	if c, ok := m.selected(); !ok || c.Text != "pwned thing" || !c.Pinned {
 		t.Fatalf("selected %+v, want pinned \"pwned thing\"", c)
 	}
+	// d asks first; any other key keeps the clip.
 	m = drive(t, m, keyMsg("d"))
+	m = drive(t, m, keyMsg("j"))
+	if clips, _ := st.List(); len(clips) != 8 {
+		t.Fatalf("a key other than y/d deleted a clip: %d left", len(clips))
+	}
+	if c, ok := m.selected(); !ok || c.Text != "pwned thing" {
+		t.Fatalf("the cancelling key moved the cursor: %+v", c)
+	}
+	m = drive(t, m, keyMsg("d"))
+	m = drive(t, m, keyMsg("y"))
 	clips, _ := st.List()
 	if len(clips) != 7 {
 		t.Fatalf("got %d clips, want 7", len(clips))
@@ -101,6 +111,7 @@ func TestPinFilteredThenDelete(t *testing.T) {
 	// Deleting the last row must not crash and must leave a selection.
 	m = drive(t, m, keyMsg("G"))
 	m = drive(t, m, keyMsg("d"))
+	m = drive(t, m, keyMsg("d")) // d d confirms too
 	if _, ok := m.selected(); !ok || len(m.list.Items()) != 6 {
 		t.Fatalf("after deleting last row: %d items, selection ok=%v", len(m.list.Items()), ok)
 	}

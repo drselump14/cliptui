@@ -184,7 +184,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `y` | copy the clip to the clipboard and quit (no paste) |
 | `p` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
 | `P` | pin / unpin (pinned clips are never trimmed; they keep their place in the list) |
-| `d` | delete |
+| `d` | delete, after asking: `y` or `d` confirms, any other key keeps the clip |
 | `l` (or `tab`, `→`) | actions menu: in it `j`/`k` move, `l`/`enter` run, `h`/`esc` back |
 | `esc` | clear the filter if one is applied, otherwise quit |
 | `q`, `ctrl+c` | quit |

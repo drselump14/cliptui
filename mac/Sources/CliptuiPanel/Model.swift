@@ -14,6 +14,8 @@ final class Model: ObservableObject {
     @Published private(set) var query = ""
     /// Typing a filter (after /); otherwise keys drive the list.
     @Published var searching = false
+    /// The clip a delete is waiting on y/d to confirm.
+    @Published private(set) var confirmingDelete: String?
     private(set) var search = SearchQuery("")
     @Published private(set) var selected = 0
     @Published private(set) var offset = 0
@@ -47,6 +49,7 @@ final class Model: ObservableObject {
     func reset() {
         query = ""
         searching = false
+        confirmingDelete = nil
         search = SearchQuery("")
         preview = false
         status = nil
@@ -270,7 +273,25 @@ final class Model: ObservableObject {
         } catch { setStatus("pin: \(error)", error: true) }
     }
 
-    func deleteCurrent() {
+    /// d asks first; the next key answers (see answerDelete).
+    func askDelete() {
+        guard let c = current else { return }
+        menu = nil
+        confirmingDelete = c.id
+    }
+
+    /// y or d deletes the clip that was asked about; anything else keeps it.
+    func answerDelete(_ yes: Bool) {
+        let id = confirmingDelete
+        confirmingDelete = nil
+        guard yes, let id, current?.id == id else {
+            setStatus("not deleted")
+            return
+        }
+        deleteCurrent()
+    }
+
+    private func deleteCurrent() {
         guard let c = current else { return }
         do {
             try Backend.delete(c.id)
@@ -390,7 +411,8 @@ struct Metrics: Equatable {
     var tile: CGFloat { (base * 32 / 15).rounded() } // a clip row's icon tile
     var meta: CGFloat { (base * 0.8).rounded() } // a clip row's second line
     var header: CGFloat { (base * 2.4).rounded() } // the search field
-    var footer: CGFloat { (small * 1.5).rounded() }
+    var footerLine: CGFloat { (small * 1.5).rounded() }
+    var footer: CGFloat { footerLine * 2 } // key hints take two lines
 
     static let padding: CGFloat = 10, spacing: CGFloat = 6
 

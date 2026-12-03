@@ -142,6 +142,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         let ch = e.charactersIgnoringModifiers ?? ""
         let rows = Model.visibleRows
 
+        // A delete waiting for confirmation takes the next key, whatever it is.
+        if m.confirmingDelete != nil {
+            m.answerDelete(!ctrl && (ch == "y" || ch == "d"))
+            return true
+        }
+
         if m.menu != nil { return handleMenu(e, key: key, ch: ch, ctrl: ctrl) }
 
         // Keys that mean the same in both modes.
@@ -209,7 +215,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case "y": pick(paste: false)
         case "p": m.preview.toggle()
         case "P": m.togglePin()
-        case "d": m.deleteCurrent()
+        case "d": m.askDelete()
         case "q": hide()
         default:
             if let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {
@@ -266,7 +272,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .paste: pick(paste: true)
         case .copy: pick(paste: false)
         case .pin: m.togglePin()
-        case .delete: m.deleteCurrent()
+        case .delete: m.askDelete()
         case .preview:
             m.preview.toggle()
         case .openURL:

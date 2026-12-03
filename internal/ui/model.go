@@ -86,6 +86,7 @@ type Model struct {
 	offset     int    // index of the first visible row (scroll position)
 	status     string
 	statusErr  bool
+	confirmDel string // id of the clip a delete waits on y/d for; "" if none
 
 	menu    []menuEntry // the actions menu (tab), nil when closed
 	menuSel int
@@ -264,6 +265,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.updateList(msg)
 		}
+		// A delete waiting for confirmation takes the next key: y or d
+		// deletes, anything else (but ctrl+c, which quits) keeps the clip.
+		if m.confirmDel != "" {
+			if key.Matches(msg, keyForce) {
+				return m, tea.Quit
+			}
+			id := m.confirmDel
+			m.confirmDel = ""
+			m.status = ""
+			if k := msg.String(); k == "y" || k == "d" {
+				if c, ok := m.selected(); ok && c.ID == id {
+					return m.deleteSelected()
+				}
+			}
+			m.setStatus("not deleted", false)
+			return m, nil
+		}
 		m.status = ""
 		if m.menu != nil {
 			return m.updateMenu(msg)
@@ -305,7 +323,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keyPin):
 			return m.togglePin()
 		case key.Matches(msg, keyDel):
-			return m.deleteSelected()
+			return m.askDelete(), nil
 		}
 		if a, ok := m.actionFor(msg.String()); ok {
 			return m.runAction(a)
@@ -448,6 +466,22 @@ func (m Model) togglePin() (tea.Model, tea.Cmd) {
 		m.setStatus("pinned", false)
 	}
 	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+// askDelete asks before deleting the selected clip; the next key answers.
+func (m Model) askDelete() Model {
+	it, ok := m.list.SelectedItem().(clipItem)
+	if !ok {
+		return m
+	}
+	m.menu = nil
+	m.confirmDel = it.clip.ID
+	label := it.label
+	if r := []rune(label); len(r) > 40 {
+		label = string(r[:40]) + "…"
+	}
+	m.setStatus(fmt.Sprintf("delete %q? y or d yes, any other key no", label), true)
+	return m
 }
 
 func (m Model) deleteSelected() (tea.Model, tea.Cmd) {

@@ -70,7 +70,7 @@ func (m Model) openMenu() Model {
 	menu = append(menu,
 		menuEntry{"Toggle preview", "p", func(m Model) (tea.Model, tea.Cmd) { return m.togglePreview() }},
 		menuEntry{pin, "P", func(m Model) (tea.Model, tea.Cmd) { return m.togglePin() }},
-		menuEntry{"Delete", "d", func(m Model) (tea.Model, tea.Cmd) { return m.deleteSelected() }},
+		menuEntry{"Delete", "d", func(m Model) (tea.Model, tea.Cmd) { return m.askDelete(), nil }},
 	)
 	m.menu = menu
 	m.menuSel = 0

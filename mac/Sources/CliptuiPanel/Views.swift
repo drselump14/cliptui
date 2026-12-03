@@ -14,6 +14,7 @@ extension Color {
     static let iconGray = Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xA6 / 255)
     static let metaGray = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let keyGlyph = Color(red: 0xEC / 255, green: 0xEC / 255, blue: 0xEC / 255)
+    static let danger = Color(red: 0xE5 / 255, green: 0x5B / 255, blue: 0x55 / 255)
 }
 
 struct PanelView: View {
@@ -96,13 +97,15 @@ struct PanelView: View {
 
     private var footer: some View {
         Group {
-            if let s = model.status {
+            if model.confirmingDelete != nil {
+                confirmBar
+            } else if let s = model.status {
                 Text(s).foregroundStyle(model.statusIsError ? Color.red : Color.barGreen)
             } else if model.menu != nil {
-                hintText([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
+                hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
             } else if model.searching {
-                hintText([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
-                          ("'", "exact"), ("!", "not"), ("is:", "image/pinned/url")])
+                hintRows([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
+                          ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "image/pinned/url")])
             } else {
                 hints
             }
@@ -110,17 +113,60 @@ struct PanelView: View {
         .font(.system(size: model.metrics.small))
         .lineLimit(1)
         .truncationMode(.tail)
-        .frame(height: model.metrics.footer)
+        .frame(maxWidth: .infinity, minHeight: model.metrics.footer, maxHeight: model.metrics.footer, alignment: .leading)
     }
 
-    private var hints: Text {
+    /// Asking before a delete: the row itself is red, so no need to quote it.
+    private var confirmBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "trash")
+                .foregroundStyle(Color.danger)
+            Text("Delete this clip?")
+                .foregroundStyle(Color.keyGlyph)
+            Spacer(minLength: 8)
+            keycap("y")
+            Text("delete").foregroundStyle(Color.metaGray)
+            keycap("esc").padding(.leading, 6)
+            Text("keep").foregroundStyle(Color.metaGray)
+        }
+    }
+
+    private func keycap(_ k: String) -> some View {
+        Text(k)
+            .font(.system(size: model.metrics.meta, weight: .medium).monospaced())
+            .foregroundStyle(Color.keyGlyph)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+    }
+
+    private var hints: some View {
         var pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
                      ("p", "preview"), ("P", "pin"), ("d", "del"), ("esc", "close")]
         for a in model.actions where !a.key.isEmpty { pairs.append((a.key, a.label)) }
-        return hintText(pairs)
+        return hintRows(pairs)
     }
 
     /// Key glyphs bright, what they do gray.
+    /// Hints on up to two lines: split where the first holds about half
+    /// the text, so both lines read evenly.
+    private func hintRows(_ pairs: [(String, String)]) -> some View {
+        let lengths = pairs.map { $0.0.count + $0.1.count + 4 }
+        let total = lengths.reduce(0, +)
+        var split = pairs.count
+        if total > 40 {
+            var run = 0
+            for (i, n) in lengths.enumerated() {
+                run += n
+                if run * 2 >= total { split = i + 1; break }
+            }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            hintText(Array(pairs[..<split]))
+            if split < pairs.count { hintText(Array(pairs[split...])) }
+        }
+    }
+
     private func hintText(_ pairs: [(String, String)]) -> Text {
         var t = Text("")
         for (i, (k, what)) in pairs.enumerated() {
@@ -149,12 +195,12 @@ struct Row: View {
                     Text(Model.age(clip.updated))
                         .font(.system(size: m.small).monospacedDigit())
                         .fontWeight(.regular)
-                        .foregroundStyle(selected ? Color.onBarDim : Color.iconGray)
+                        .foregroundStyle(selected ? dim : Color.iconGray)
                 }
                 Text(model.meta(clip))
                     .font(.system(size: m.meta))
                     .fontWeight(.regular)
-                    .foregroundStyle(selected ? Color.onBarDim : Color.metaGray)
+                    .foregroundStyle(selected ? dim : Color.metaGray)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -162,10 +208,16 @@ struct Row: View {
         .padding(.leading, 10)
         .padding(.trailing, 12)
         .frame(height: m.clipRow)
-        .foregroundStyle(selected ? Color.onBar : Color.primary)
+        .foregroundStyle(selected ? (doomed ? Color.white : Color.onBar) : Color.primary)
         .fontWeight(selected ? .semibold : .regular)
-        .background(selected ? Color.barGreen : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(selected ? (doomed ? Color.danger : Color.barGreen) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 10))
     }
+
+    /// Waiting on a delete confirmation for this row.
+    private var doomed: Bool { selected && model.confirmingDelete == clip.id }
+    /// Secondary text on the selection bar.
+    private var dim: Color { doomed ? Color.white.opacity(0.75) : Color.onBarDim }
 
     /// The label, with what the search matched in green (underlined on
     /// the green selection bar). Long labels are cut before rendering.
@@ -200,9 +252,9 @@ struct Row: View {
         let m = model.metrics
         return Image(systemName: clip.isImage ? "photo" : "text.alignleft")
             .font(.system(size: m.small, weight: .medium))
-            .foregroundStyle(selected ? Color.onBar : (clip.isImage ? Color.imageKind : Color.iconGray))
+            .foregroundStyle(selected ? (doomed ? Color.white : Color.onBar) : (clip.isImage ? Color.imageKind : Color.iconGray))
             .frame(width: m.tile, height: m.tile)
-            .background(selected ? Color.onBar.opacity(0.12) : Color.white.opacity(0.07),
+            .background(selected ? (doomed ? Color.white.opacity(0.18) : Color.onBar.opacity(0.12)) : Color.white.opacity(0.07),
                         in: RoundedRectangle(cornerRadius: (m.tile / 4).rounded()))
             .overlay(alignment: .topTrailing) {
                 if clip.pinned {
@@ -210,7 +262,7 @@ struct Row: View {
                         .font(.system(size: m.tiny - 1))
                         .foregroundStyle(Color.imageKind)
                         .padding(2)
-                        .background(Circle().fill(selected ? Color.barGreen : Color(white: 0.12)))
+                        .background(Circle().fill(selected ? (doomed ? Color.danger : Color.barGreen) : Color(white: 0.12)))
                         .offset(x: 6, y: -6)
                 }
             }
