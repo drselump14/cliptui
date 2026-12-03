@@ -106,6 +106,11 @@ type Config struct {
 	// yours. Yours come first, so a rule of yours with the same name or
 	// an overlapping match wins. Default true.
 	BuiltinRules *bool `toml:"builtin_rules" json:"builtin_rules"`
+	// Env is extra environment for bundled scripts (`cliptui script
+	// NAME`), their settings: e.g. CLIPTUI_S3_BUCKET for upload-s3. It
+	// only fills in variables that aren't set already. Not sent to the
+	// panel.
+	Env map[string]string `toml:"env" json:"-"`
 }
 
 // UseBuiltinRules reports whether the built-in rules apply.

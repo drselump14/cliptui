@@ -46,6 +46,9 @@ const usage = `usage:
   cliptui clear SPAN
                    delete unpinned clips copied in the last SPAN (5m, 10m,
                    1h, 2d) or all of them (all); pinned clips stay
+  cliptui script [NAME [ARGS...]]
+                   run a script bundled in cliptui, for actions and hooks
+                   (cmd = "cliptui script upload-s3"); no NAME lists them
 
 used by the macOS panel (mac/):
   cliptui list | pin ID | delete ID | config | preview ID | run-action KEY|#N ID`
@@ -59,6 +62,8 @@ func main() {
 			os.Exit(importAlfred(os.Args[2:]))
 		case "secure-copy":
 			os.Exit(secureCopy(os.Args[2:]))
+		case "script":
+			os.Exit(runScript(os.Args[2:]))
 		case "_clear-after":
 			os.Exit(clearAfter(os.Args[2:]))
 		case "-h", "--help", "help":

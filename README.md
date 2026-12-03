@@ -370,6 +370,43 @@ quit = true          # close cliptui afterwards (default: stay open)
   runs on.
 - Override the config directory with `$CLIPTUI_CONFIG_DIR`.
 
+### Bundled scripts
+
+Some action scripts ship inside the binary; run them as
+`cliptui script NAME` (no NAME lists them):
+
+| Script | What it does |
+| --- | --- |
+| `save-to-1password` | text clip → 1Password API Credential; prints the `op://` reference (Alfred's "iop") |
+| `upload-s3` | image clip → S3-compatible bucket (R2, S3); prints the public URL |
+
+```toml
+[[actions]]
+key    = "u"
+name   = "upload to R2, copy link"
+when   = "image"
+output = "copy"
+cmd    = "~/.local/bin/cliptui script upload-s3"
+
+# settings for bundled scripts; keep this table last in the file
+[env]
+CLIPTUI_S3_ENDPOINT   = "https://<account-id>.r2.cloudflarestorage.com"
+CLIPTUI_S3_BUCKET     = "my-bucket"
+CLIPTUI_S3_PUBLIC_URL = "https://shots.example.com"
+CLIPTUI_S3_OP_ITEM    = "op://Private/my r2 keys"   # fields "access key id", "secret access key"
+```
+
+- Use the full path (`~/.local/bin/cliptui`): the launchd daemon, which
+  runs `on_copy` hooks, has a bare `PATH`.
+- `[env]` only fills in variables that aren't set already, and only for
+  `cliptui script`. Each script's header comment lists its settings.
+- `upload-s3` reads the keys from 1Password on each upload and hands
+  them to `s5cmd` through the environment, so they never hit argv or
+  disk. Object names are date-time plus 16 random hex characters. Needs
+  `s5cmd`, `openssl`, `op`.
+- To add one: drop `NAME.sh` in `internal/scripts/` with a one-line
+  summary comment after the shebang, then rebuild.
+
 ## Rules
 
 Rules decide how a clip is shown. The first rule that matches a clip
