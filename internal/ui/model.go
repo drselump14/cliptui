@@ -1,0 +1,707 @@
+// Package ui is cliptui's Bubble Tea front end: a filterable clip list on
+// the left, a text or kitty-image preview on the right, and the keys that
+// act on the selected clip (copy back, pin, delete, user actions).
+package ui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"golang.design/x/clipboard"
+
+	"cliptui/internal/clipops"
+	"cliptui/internal/config"
+	"cliptui/internal/rules"
+	"cliptui/internal/store"
+	"cliptui/internal/wire"
+)
+
+// Palette and panel styles follow notif-tui: green header/selection bar,
+// muted gray for secondary text, left-bordered detail panel.
+var (
+	titleStyle       = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#393939")).Background(lipgloss.Color("#B3CB74")).Padding(0, 1)
+	selectedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#393939")).Background(lipgloss.Color("#B3CB74")).Bold(true)
+	dimStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	helpStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	errStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
+	statusStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#B3CB74")).Bold(true)
+	panelBorderStyle = lipgloss.NewStyle().BorderStyle(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("#6D7891")).BorderLeft(true).PaddingLeft(1)
+
+	textKindStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#7AA2F7")).Bold(true)
+	imageKindStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD080")).Bold(true)
+	pinStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD080")).Bold(true)
+)
+
+const (
+	headerRows = 1
+	// maxRows is how many clips the list shows at once (fewer if the
+	// window is too short); it scrolls a line at a time past that.
+	maxRows = 10
+	// listHeight is handed to bubbles/list so everything fits on one
+	// "page": we draw the visible window of rows ourselves, because the
+	// list's own pagination jumps a page at a time instead of scrolling.
+	listHeight = 1 << 20
+	footerRows = 1
+	// previewTextCap bounds how much of a huge clip gets wrapped per frame;
+	// nobody reads past the first screenful in a preview anyway.
+	previewTextCap = 16 * 1024
+)
+
+var (
+	keyQuit  = key.NewBinding(key.WithKeys("q", "esc", "ctrl+c"))
+	keyPaste = key.NewBinding(key.WithKeys("enter"))
+	keyCopy  = key.NewBinding(key.WithKeys("y"))
+	keyPin   = key.NewBinding(key.WithKeys("P"))
+	keyView  = key.NewBinding(key.WithKeys("p"))
+	keyDown  = key.NewBinding(key.WithKeys("ctrl+d", "ctrl+f", "pgdown"))
+	keyUp    = key.NewBinding(key.WithKeys("ctrl+u", "ctrl+b", "pgup"))
+	keyDel   = key.NewBinding(key.WithKeys("d"))
+	keyForce = key.NewBinding(key.WithKeys("ctrl+c"))
+)
+
+type Model struct {
+	ctx     context.Context
+	st      *store.Store
+	actions []config.Action
+	grids   [2]string // yabai grid for the popup: [preview hidden, shown]
+	popup   *popupWindow
+	list    list.Model
+	images  *imager
+
+	width  int
+	height int
+
+	selectedID string // to notice when the selection moves
+	paste      bool   // quit via enter: main pastes into the previous window
+	preview    bool   // right-hand preview pane shown (off by default; p toggles)
+	offset     int    // index of the first visible row (scroll position)
+	status     string
+	statusErr  bool
+
+	menu    []menuEntry // the actions menu (tab), nil when closed
+	menuSel int
+	rich    richCache // rule previews (preview_cmd, HTML) by clip id
+
+	previewMode string         // config preview_mode
+	native      *nativePreview // the panel app's floating preview, when connected
+	blurred     bool           // the terminal says another window or tab has focus
+}
+
+// New builds the TUI over every clip currently in the store. cfgErr, if
+// set, is shown in the status line rather than refusing to start: a typo
+// in actions.toml shouldn't cost the user their clipboard history.
+func New(ctx context.Context, st *store.Store, cfg config.Config, cfgErr error) (Model, error) {
+	clips, err := st.List()
+	if err != nil {
+		return Model{}, err
+	}
+
+	rs, rulesErr := rules.New(cfg.Rules, cfg.UseBuiltinRules())
+	activeRules = rs
+
+	l := list.New(toItems(clips), delegate{}, 0, 0)
+	l.SetShowTitle(false)
+	l.SetShowHelp(false)
+	l.SetStatusBarItemName("clip", "clips")
+	// q/esc/ctrl+c are handled in Update so Esc can still clear a filter.
+	l.DisableQuitKeybindings()
+
+	m := Model{
+		ctx:     ctx,
+		st:      st,
+		actions: cfg.Actions,
+		grids:   [2]string{cfg.WindowGrid, cfg.PreviewGrid},
+		popup:   &popupWindow{opacity: cfg.PopupOpacity},
+		list:    l,
+		images:  newImager(),
+		rich:    richCache{},
+
+		previewMode: cfg.PreviewMode,
+	}
+	if cfgErr != nil {
+		m.setStatus(cfgErr.Error(), true)
+	} else if rulesErr != nil {
+		m.setStatus(rulesErr.Error(), true)
+	}
+	if c, ok := m.selected(); ok {
+		m.selectedID = c.ID
+	}
+	return m, nil
+}
+
+func (m Model) Init() tea.Cmd { return tea.Batch(m.popup.find(), connectNative(m.previewMode)) }
+
+// nativeOn reports whether the preview goes to the panel app's floating
+// panel instead of the right-hand pane.
+func (m Model) nativeOn() bool { return m.native != nil && m.native.alive() }
+
+// WantsPaste reports whether the user picked a clip with enter, so main
+// should paste it into the previously focused window once the TUI is gone.
+func (m Model) WantsPaste() bool { return m.paste }
+
+type actionDoneMsg struct {
+	name   string
+	out    string
+	err    error
+	quit   bool
+	output string // the action's output setting: "", "status", "copy" or "paste"
+}
+
+func (m *Model) setStatus(s string, isErr bool) {
+	m.status = s
+	m.statusErr = isErr
+}
+
+func (m Model) selected() (store.Clip, bool) {
+	it, ok := m.list.SelectedItem().(clipItem)
+	if !ok {
+		return store.Clip{}, false
+	}
+	return it.clip, true
+}
+
+// leftWidth is the whole width while the preview is hidden, else it
+// splits the screen 50:50: the list gets half, the preview (border and
+// padding included) the other half.
+func (m Model) leftWidth() int {
+	if !m.preview {
+		return m.width
+	}
+	return m.width / 2
+}
+
+func (m Model) paneHeight() int {
+	return max(1, m.height-headerRows-footerRows)
+}
+
+// previewRect is the right pane's content area in cells, i.e. right of
+// the list, its border (1 col) and padding (1 col), below the header and
+// the one-line meta caption plus a blank line.
+func (m Model) previewRect() rect {
+	left := m.leftWidth() + 2
+	top := headerRows + 2
+	return rect{
+		w: max(1, m.width-left),
+		h: max(1, m.paneHeight()-2),
+		l: left,
+		t: top,
+	}
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.list.SetSize(m.leftWidth(), listHeight)
+		m.afterListChange() // row count may have changed: re-clamp the scroll
+		return m, m.previewCmd()
+
+	case tea.BlurMsg:
+		m.blurred = true
+		if m.nativeOn() {
+			m.native.hide()
+		}
+		return m, nil
+
+	case tea.FocusMsg:
+		m.blurred = false
+		return m, m.previewCmd()
+
+	case nativeReadyMsg:
+		m.native = msg.n
+		m.list.SetSize(m.leftWidth(), listHeight)
+		return m, m.previewCmd()
+
+	case richDoneMsg:
+		res := msg.res
+		m.rich[msg.id] = &res
+		return m, nil
+
+	case actionDoneMsg:
+		switch {
+		case msg.err != nil:
+			detail := firstLine(msg.out)
+			if detail == "" {
+				detail = msg.err.Error()
+			}
+			m.setStatus(msg.name+": "+detail, true)
+			return m, nil
+		case msg.output == "copy" || msg.output == "paste":
+			// The command's stdout becomes the clip: copy it, and for
+			// "paste" have main paste it on the way out.
+			if _, err := clipboard.Write(m.ctx, clipboard.FmtText, []byte(msg.out)); err != nil {
+				m.setStatus(msg.name+": copy: "+err.Error(), true)
+				return m, nil
+			}
+			m.paste = msg.output == "paste"
+			return m, tea.Quit
+		case msg.quit:
+			return m, tea.Quit
+		}
+		ack := msg.name + ": done"
+		if line := firstLine(msg.out); line != "" {
+			ack = msg.name + ": " + line
+		}
+		m.setStatus(ack, false)
+		return m, nil
+
+	case tea.KeyMsg:
+		// While the filter prompt is open every key is filter text (except
+		// ctrl+c), so none of our single-letter bindings may fire.
+		if m.list.FilterState() == list.Filtering {
+			if key.Matches(msg, keyForce) {
+				return m, tea.Quit
+			}
+			return m.updateList(msg)
+		}
+		m.status = ""
+		if m.menu != nil {
+			return m.updateMenu(msg)
+		}
+		if k := msg.String(); k == "l" || k == "tab" || k == "right" {
+			return m.openMenu(), nil
+		}
+
+		switch {
+		case key.Matches(msg, keyQuit):
+			// Esc with a filter applied belongs to the list (clears it);
+			// the cursor stays on the clip it was on.
+			if msg.String() == "esc" && m.list.FilterState() != list.Unfiltered {
+				c, had := m.selected()
+				m.list, _ = m.list.Update(msg)
+				if had {
+					for i, it := range m.list.Items() {
+						if ci, ok := it.(clipItem); ok && ci.clip.ID == c.ID {
+							m.list.Select(i)
+							break
+						}
+					}
+				}
+				return m, m.afterListChange()
+			}
+			return m, tea.Quit
+		case key.Matches(msg, keyPaste):
+			return m.copyBack(true)
+		case key.Matches(msg, keyCopy):
+			return m.copyBack(false)
+		case key.Matches(msg, keyView):
+			return m.togglePreview()
+		case key.Matches(msg, keyDown):
+			m.list.Select(min(m.list.Index()+m.rows(), max(0, len(m.list.VisibleItems())-1)))
+			return m, m.afterListChange()
+		case key.Matches(msg, keyUp):
+			m.list.Select(max(0, m.list.Index()-m.rows()))
+			return m, m.afterListChange()
+		case key.Matches(msg, keyPin):
+			return m.togglePin()
+		case key.Matches(msg, keyDel):
+			return m.deleteSelected()
+		}
+		if a, ok := m.actionFor(msg.String()); ok {
+			return m.runAction(a)
+		}
+	}
+	return m.updateList(msg)
+}
+
+// updateList forwards msg to the list, keeps the cursor in range, and
+// refreshes the preview if the selection moved.
+func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.list, cmd = m.list.Update(msg)
+	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+func (m *Model) afterListChange() tea.Cmd {
+	n := len(m.list.VisibleItems())
+	if n > 0 && m.list.Index() >= n {
+		m.list.Select(n - 1)
+	}
+	// Scroll just enough to keep the cursor inside the visible rows.
+	idx := m.list.Index()
+	if idx < m.offset {
+		m.offset = idx
+	}
+	if idx >= m.offset+m.rows() {
+		m.offset = idx - m.rows() + 1
+	}
+	m.offset = max(0, min(m.offset, n-m.rows()))
+	id := ""
+	if c, ok := m.selected(); ok {
+		id = c.ID
+	}
+	if id == m.selectedID {
+		return nil
+	}
+	m.selectedID = id
+	return m.previewCmd()
+}
+
+func (m Model) previewCmd() tea.Cmd {
+	if m.width == 0 {
+		return nil
+	}
+	if m.nativeOn() {
+		xp, yp, ok := gridPixels()
+		if it, sel := m.list.SelectedItem().(clipItem); sel && ok && m.preview && !m.blurred {
+			// Cover the pane right of its divider: padding column through
+			// the last column, header line to footer.
+			left := m.leftWidth() + 1
+			m.native.show(wire.FromClip(it.clip, activeRules), dock{
+				Cols: m.width, Rows: m.height, XPixel: xp, YPixel: yp,
+				Col: left, Row: headerRows, W: m.width - left, H: m.paneHeight(),
+			})
+		} else {
+			m.native.hide()
+		}
+		return m.images.show("", m.previewRect(), m.width, m.height)
+	}
+	path := "" // clears any placed image
+	if it, ok := m.list.SelectedItem().(clipItem); ok && m.preview &&
+		it.clip.Kind == store.KindImage && !needsRich(it.rule, it.clip) {
+		path = it.clip.ImagePath
+	}
+	return tea.Batch(m.images.show(path, m.previewRect(), m.width, m.height), m.richCmd())
+}
+
+// togglePreview shows or hides the preview pane (p).
+func (m Model) togglePreview() (tea.Model, tea.Cmd) {
+	m.preview = !m.preview
+	m.list.SetSize(m.leftWidth(), listHeight)
+	grid := m.grids[0]
+	if m.preview {
+		grid = m.grids[1]
+	}
+	// Resizing the window sends a WindowSizeMsg, which re-lays out and
+	// re-places any image preview at the new size.
+	return m, tea.Batch(m.previewCmd(), m.popup.resize(grid))
+}
+
+// copyBack puts the selected clip on the system clipboard and quits: the
+// whole point of the tool. With paste set, main then pastes it into the
+// window the user came from (Alfred's default). The daemon sees the copy
+// and bumps the clip back to the top of the history.
+func (m Model) copyBack(paste bool) (tea.Model, tea.Cmd) {
+	c, ok := m.selected()
+	if !ok {
+		return m, nil
+	}
+	format := clipboard.FmtText
+	data := []byte(c.Text)
+	if c.Kind == store.KindImage {
+		b, err := os.ReadFile(c.ImagePath)
+		if err != nil {
+			m.setStatus("read image: "+err.Error(), true)
+			return m, nil
+		}
+		format, data = clipboard.FmtImage, b
+	}
+	if _, err := clipboard.Write(m.ctx, format, data); err != nil {
+		m.setStatus("copy: "+err.Error(), true)
+		return m, nil
+	}
+	m.paste = paste
+	return m, tea.Quit
+}
+
+func (m Model) togglePin() (tea.Model, tea.Cmd) {
+	c, ok := m.selected()
+	if !ok {
+		return m, nil
+	}
+	if _, err := clipops.TogglePin(m.st, c.ID); err != nil {
+		m.setStatus("pin: "+err.Error(), true)
+		return m, nil
+	}
+
+	clips, err := m.st.List()
+	if err != nil {
+		m.setStatus("reload: "+err.Error(), true)
+		return m, nil
+	}
+	cmd := m.list.SetItems(toItems(clips))
+	// Pinning doesn't reorder (the list is newest first), but follow the
+	// clip by id anyway in case the list changed underneath. Filtered,
+	// SetItems re-runs the filter asynchronously and rank order doesn't
+	// depend on pins, so the cursor index already points at it.
+	if m.list.FilterState() == list.Unfiltered {
+		for i, c2 := range clips {
+			if c2.ID == c.ID {
+				m.list.Select(i)
+				break
+			}
+		}
+	}
+	if c.Pinned {
+		m.setStatus("unpinned", false)
+	} else {
+		m.setStatus("pinned", false)
+	}
+	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+func (m Model) deleteSelected() (tea.Model, tea.Cmd) {
+	c, ok := m.selected()
+	if !ok {
+		return m, nil
+	}
+	if err := clipops.Delete(m.st, c); err != nil {
+		m.setStatus("delete: "+err.Error(), true)
+		return m, nil
+	}
+
+	all := m.list.Items()
+	keep := make([]list.Item, 0, len(all))
+	for _, it := range all {
+		if ci, ok := it.(clipItem); ok && ci.clip.ID == c.ID {
+			continue
+		}
+		keep = append(keep, it)
+	}
+	// The cursor index stays put, so it lands on the next clip; when the
+	// last row was deleted afterListChange clamps it back onto the list.
+	cmd := m.list.SetItems(keep)
+	m.setStatus("deleted", false)
+	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+func (m Model) actionFor(k string) (config.Action, bool) {
+	return clipops.FindAction(m.actions, k)
+}
+
+// runAction runs a user action from actions.toml against the selected
+// clip. It runs non-interactively with output captured (the TUI owns the
+// terminal), and reports the first line of output in the status line.
+func (m Model) runAction(a config.Action) (tea.Model, tea.Cmd) {
+	c, ok := m.selected()
+	if !ok {
+		return m, nil
+	}
+	r, _ := activeRules.Match(c)
+	cmd, err := clipops.ActionCmd(a, c, r.Name)
+	if err != nil {
+		m.setStatus(err.Error(), true)
+		return m, nil
+	}
+	name := clipops.ActionName(a)
+	m.setStatus(name+": running…", false)
+	quit, output := a.Quit, a.Output
+	return m, func() tea.Msg {
+		if output == "copy" || output == "paste" {
+			// Only stdout is the new clip; stderr explains a failure.
+			out, err := cmd.Output()
+			if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+				out = ee.Stderr
+			}
+			return actionDoneMsg{name: name, out: string(out), err: err, quit: quit, output: output}
+		}
+		out, err := cmd.CombinedOutput()
+		return actionDoneMsg{name: name, out: string(out), err: err, quit: quit, output: output}
+	}
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+func (m Model) View() string {
+	if m.width == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("cliptui"))
+	b.WriteString("\n")
+
+	h := m.paneHeight()
+	body := m.listView()
+	if m.menu != nil {
+		body = m.menuView()
+	}
+	left := lipgloss.NewStyle().Width(m.leftWidth()).Height(h).MaxHeight(h).Render(body)
+	if m.preview {
+		// With the native preview the pane stays blank: the panel app
+		// lays its preview over it.
+		pane := ""
+		if !m.nativeOn() {
+			pane = m.previewView()
+		}
+		right := panelBorderStyle.Render(padToHeight(pane, h))
+		left = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+	}
+	b.WriteString(left)
+	b.WriteString("\n")
+	b.WriteString(m.footerView())
+	return b.String()
+}
+
+func (m Model) previewView() string {
+	r := m.previewRect()
+	c, ok := m.selected()
+	if !ok {
+		msg := "No clips yet. Is the daemon running? (cliptui serve)"
+		if m.list.FilterState() != list.Unfiltered {
+			msg = "No matches."
+		}
+		return lipgloss.NewStyle().Width(r.w).Render(dimStyle.Render(msg))
+	}
+
+	meta := fmt.Sprintf("%s · copied %d× · %s", c.Kind, c.CopyCount, c.UpdatedAt.Local().Format("Mon Jan 02 15:04"))
+	if c.Pinned {
+		meta = "pinned · " + meta
+	}
+	if it, ok := m.list.SelectedItem().(clipItem); ok && it.rule.Name != "" {
+		meta += " · " + it.rule.Name
+		if needsRich(it.rule, c) {
+			res := m.rich[c.ID]
+			if res != nil && res.note != "" && res.state == richDone {
+				meta += " · " + res.note
+			}
+			header := dimStyle.Render(truncateWidth(meta, r.w))
+			switch {
+			case res == nil || res.state == richLoading:
+				return header + "\n\n" + dimStyle.Render("fetching preview…")
+			case res.state == richFailed:
+				return header + "\n\n" + lipgloss.NewStyle().Width(r.w).Render(errStyle.Render(res.text))
+			}
+			return header + "\n\n" + lipgloss.NewStyle().Width(r.w).Render(capText(res.text))
+		}
+	}
+	header := dimStyle.Render(truncateWidth(meta, r.w))
+
+	if c.Kind == store.KindImage {
+		if !m.images.enabled {
+			return header + "\n\n" + lipgloss.NewStyle().Width(r.w).Render(c.ImagePath+"\n\n"+
+				dimStyle.Render("(inline image preview needs a plain kitty window, not tmux)"))
+		}
+		// The image itself is drawn by kitten icat over this blank area.
+		return header
+	}
+
+	if it, ok := m.list.SelectedItem().(clipItem); ok && it.rule.Mask {
+		return header + "\n\n" + lipgloss.NewStyle().Width(r.w).Render(it.label+"\n\n"+
+			dimStyle.Render("Hidden by the "+it.rule.Name+" rule. enter and y still use the full text."))
+	}
+
+	return header + "\n\n" + lipgloss.NewStyle().Width(r.w).Render(capText(c.Text))
+}
+
+// capText bounds a preview's text (nobody reads past the first screenful)
+// and expands tabs, which render at unpredictable widths, so wrapping
+// stays exact.
+func capText(text string) string {
+	if len(text) > previewTextCap {
+		text = text[:previewTextCap]
+		for !utf8.ValidString(text) {
+			text = text[:len(text)-1]
+		}
+	}
+	return strings.ReplaceAll(text, "\t", "    ")
+}
+
+// rows is how many clips fit: maxRows, or fewer in a short window
+// (header, count line and footer take the other three lines).
+func (m Model) rows() int {
+	return max(1, min(maxRows, m.height-headerRows-footerRows-1))
+}
+
+// listView is the filter/count line plus the rows()-high window of
+// rows starting at m.offset, drawn with the list's own delegate.
+func (m Model) listView() string {
+	var b strings.Builder
+	items := m.list.VisibleItems()
+	b.WriteString(m.listStatus(len(items)))
+
+	if len(items) == 0 {
+		msg := "No clips yet. Is the daemon running? (cliptui serve)"
+		if m.list.FilterState() != list.Unfiltered {
+			msg = "No matches."
+		}
+		b.WriteString("\n" + dimStyle.Render("  "+msg))
+		return b.String()
+	}
+	end := min(len(items), m.offset+m.rows())
+	for i := m.offset; i < end; i++ {
+		b.WriteString("\n")
+		delegate{}.Render(&b, m.list, i, items[i])
+	}
+	return b.String()
+}
+
+// listStatus is the line above the rows: the filter prompt while typing,
+// otherwise the count (and the active filter, and the scroll position
+// once there's more than fits).
+func (m Model) listStatus(n int) string {
+	if m.list.FilterState() == list.Filtering {
+		return m.list.FilterInput.View()
+	}
+	noun := "clips"
+	if n == 1 {
+		noun = "clip"
+	}
+	line := fmt.Sprintf("  %d %s", n, noun)
+	if m.list.FilterState() == list.FilterApplied {
+		line = fmt.Sprintf("  “%s” %d of %d", m.list.FilterValue(), n, len(m.list.Items()))
+	}
+	if n > m.rows() {
+		line += fmt.Sprintf("  ·  %d–%d", m.offset+1, min(n, m.offset+m.rows()))
+	}
+	return dimStyle.Render(truncateWidth(line, m.leftWidth()))
+}
+
+func (m Model) footerView() string {
+	if m.status != "" {
+		st := statusStyle
+		if m.statusErr {
+			st = errStyle
+		}
+		return st.Render(truncateWidth(m.status, m.width))
+	}
+	if m.menu != nil {
+		return helpStyle.Render(truncateWidth(menuHint(), m.width))
+	}
+	hints := "↵ paste  l actions  y copy  / find  p view  P pin  d del  q quit"
+	for _, a := range m.actions {
+		if a.Key != "" { // menu-only actions are in the actions menu
+			hints += fmt.Sprintf("  %s %s", a.Key, clipops.ActionName(a))
+		}
+	}
+	return helpStyle.Render(truncateWidth(hints, m.width))
+}
+
+// padToHeight pins a rendered block to exactly n lines (padding with blanks
+// or truncating), so the preview's border always spans the full pane.
+func padToHeight(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	for len(lines) < n {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Cleanup erases any image still placed in the terminal. main calls it
+// after the program exits, whichever way it exits.
+func Cleanup() {
+	closeNative()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, kittenPath(), "icat", "--clear", "--stdin=no", "--passthrough=none")
+	cmd.Stdout = os.Stdout
+	_ = cmd.Run()
+}
