@@ -127,13 +127,41 @@ func (s *Store) Import(kind Kind, text, imagePath, hash string, ts time.Time) (s
 	return id, nil
 }
 
-// Trim deletes unpinned rows beyond the newest keep entries.
-func (s *Store) Trim(keep int) error {
-	_, err := s.db.Exec(`
-		DELETE FROM clips WHERE pinned = 0 AND id NOT IN (
-			SELECT id FROM clips WHERE pinned = 0 ORDER BY updated_at DESC LIMIT ?
-		)`, keep)
-	return err
+const clipCols = `id, kind, text, image_path, hash, pinned, created_at, updated_at, copy_count`
+
+// Expire deletes unpinned clips of kind last copied before cutoff and
+// returns them, so the caller can drop their mirror entries and images.
+func (s *Store) Expire(kind Kind, cutoff time.Time) ([]Clip, error) {
+	return s.deleteWhere(`pinned = 0 AND kind = ? AND updated_at < ?`, string(kind), cutoff.Unix())
+}
+
+// Trim deletes unpinned clips beyond the newest keep and returns them.
+func (s *Store) Trim(keep int) ([]Clip, error) {
+	return s.deleteWhere(`pinned = 0 AND id NOT IN (
+		SELECT id FROM clips WHERE pinned = 0 ORDER BY updated_at DESC LIMIT ?)`, keep)
+}
+
+// deleteWhere deletes the rows matching where (in one transaction) and
+// returns what they were.
+func (s *Store) deleteWhere(where string, args ...any) ([]Clip, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT `+clipCols+` FROM clips WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	gone, err := scanAll(rows)
+	rows.Close()
+	if err != nil || len(gone) == 0 {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM clips WHERE `+where, args...); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
 }
 
 func (s *Store) List() ([]Clip, error) {

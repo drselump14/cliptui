@@ -42,7 +42,7 @@ type Result struct {
 	Added        int // new rows in the cliptui store
 	Duplicates   int // already in cliptui (same content)
 	SkippedFiles int // file-list copies (no cliptui equivalent)
-	SkippedOld   int // beyond the newest `limit` items
+	SkippedOld   int // beyond the newest `limit` items, or older than keep_*
 	Failed       int // images that couldn't be read or converted
 }
 
@@ -53,11 +53,13 @@ type row struct {
 	dataHash string
 }
 
-// Import copies the newest limit text and image clips from Alfred's
-// history at dbPath into st, converting images to PNG under imagesDir.
+// Import copies the newest limit (0: all) text and image clips that keeps
+// accepts from Alfred's history at dbPath into st, converting images to
+// PNG under imagesDir.
 // Alfred's db is opened read-only and never modified. onAdd, if set, is
 // called with each newly stored clip's id (the caller mirrors it).
-func Import(st *store.Store, dbPath, imagesDir string, limit int, onAdd func(id string)) (Result, error) {
+func Import(st *store.Store, dbPath, imagesDir string, limit int,
+	keeps func(store.Kind, time.Time) bool, onAdd func(id string)) (Result, error) {
 	var res Result
 	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(3000)")
 	if err != nil {
@@ -96,13 +98,17 @@ func Import(st *store.Store, dbPath, imagesDir string, limit int, onAdd func(id 
 		if r.dataType != typeText && r.dataType != typeImage {
 			continue
 		}
-		if taken >= limit {
+		ts := cfEpoch.Add(time.Duration(r.ts * float64(time.Second)))
+		kind := store.KindText
+		if r.dataType == typeImage {
+			kind = store.KindImage
+		}
+		if (limit > 0 && taken >= limit) || (keeps != nil && !keeps(kind, ts)) {
 			res.SkippedOld++
 			continue
 		}
 		taken++
 
-		ts := cfEpoch.Add(time.Duration(r.ts * float64(time.Second)))
 		var id string
 		switch r.dataType {
 		case typeText:

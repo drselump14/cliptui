@@ -1,4 +1,5 @@
-// Package config loads cliptui's user-facing settings: history size, the
+// Package config loads cliptui's user-facing settings: how long history is
+// kept, the
 // popup window, the custom actions (the Alfred-style "run a command on
 // this clip" part), and the rules that decide how clips are shown.
 package config
@@ -10,8 +11,6 @@ import (
 
 	"github.com/BurntSushi/toml"
 )
-
-const defaultHistoryKeep = 500
 
 // Default yabai grids for the `tui clip` popup window (rows:cols:x:y:w:h):
 // compact when the preview is hidden, bigger when it's shown. The compact
@@ -71,6 +70,12 @@ type Rule struct {
 }
 
 type Config struct {
+	// KeepText / KeepImages: how long unpinned clips of each kind are
+	// kept ("3 months", "7 days", "forever", "off"; see Retention).
+	KeepText   string `toml:"keep_text" json:"keep_text"`
+	KeepImages string `toml:"keep_images" json:"keep_images"`
+	// HistoryKeep optionally caps the number of unpinned clips on top of
+	// that (0, the default: no cap).
 	HistoryKeep int    `toml:"history_keep" json:"history_keep"`
 	WindowGrid  string `toml:"window_grid" json:"window_grid"`   // popup size, preview hidden
 	PreviewGrid string `toml:"preview_grid" json:"preview_grid"` // popup size, preview shown
@@ -116,7 +121,12 @@ const example = `# cliptui settings. Actions are Alfred-style commands you run o
 # rules decide how clips are shown. {{text}} is the clip's text
 # (shell-quoted, so write it bare); {{file}} is the image's path.
 
-# history_keep = 500
+# How long unpinned clips are kept (pinned ones always are), like Alfred:
+# "24 hours", "7 days", "2 weeks", "3 months", "1 year", "forever", or
+# "off" to not record that kind at all.
+# keep_text   = "3 months"
+# keep_images = "7 days"
+# history_keep = 5000      # optional cap on the number of unpinned clips
 # preview_mode = "terminal"  # or "native": the panel app draws the preview pane
 # panel_font_size = 15     # macOS panel text size; the panel grows with it
 # panel_opacity   = 0.7    # panel background: 1 = solid, lower = more see-through
@@ -170,7 +180,7 @@ const example = `# cliptui settings. Actions are Alfred-style commands you run o
 // Load reads ~/.config/cliptui/actions.toml, writing a commented example
 // there first if nothing exists yet.
 func Load() (Config, error) {
-	cfg := Config{PanelFontSize: DefaultPanelFontSize, PanelOpacity: DefaultPanelOpacity, PanelBlur: DefaultPanelBlur, PanelPreviewWidth: DefaultPanelPreviewWidth, HistoryKeep: defaultHistoryKeep, WindowGrid: DefaultWindowGrid, PreviewGrid: DefaultPreviewGrid, PopupOpacity: DefaultPopupOpacity}
+	cfg := Config{PanelFontSize: DefaultPanelFontSize, PanelOpacity: DefaultPanelOpacity, PanelBlur: DefaultPanelBlur, PanelPreviewWidth: DefaultPanelPreviewWidth, WindowGrid: DefaultWindowGrid, PreviewGrid: DefaultPreviewGrid, PopupOpacity: DefaultPopupOpacity}
 	path := Path()
 
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -211,8 +221,11 @@ func Load() (Config, error) {
 	if cfg.PreviewGrid == "" {
 		cfg.PreviewGrid = DefaultPreviewGrid
 	}
-	if cfg.HistoryKeep <= 0 {
-		cfg.HistoryKeep = defaultHistoryKeep
+	if cfg.HistoryKeep < 0 {
+		cfg.HistoryKeep = 0
+	}
+	if _, err := cfg.Retention(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
 }

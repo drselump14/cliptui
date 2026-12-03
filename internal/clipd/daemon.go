@@ -9,21 +9,27 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.design/x/clipboard"
 
+	"cliptui/internal/config"
 	"cliptui/internal/mirror"
 	"cliptui/internal/store"
 )
 
+// expireEvery is how often old clips are expired when nothing is copied
+// (they also are after every save).
+const expireEvery = time.Hour
+
 type Daemon struct {
 	st        *store.Store
 	imagesDir string
-	keep      int
+	keep      config.Retention
 	mirror    bool
 }
 
-func New(st *store.Store, imagesDir string, keep int) *Daemon {
+func New(st *store.Store, imagesDir string, keep config.Retention) *Daemon {
 	return &Daemon{st: st, imagesDir: imagesDir, keep: keep, mirror: mirror.Available()}
 }
 
@@ -36,23 +42,76 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 
+	d.expire()
+	tick := time.NewTicker(expireEvery)
+	defer tick.Stop()
 	changes := clipboard.Watch(ctx, clipboard.FmtText, clipboard.FmtImage)
-	for data := range changes {
-		if data.Sensitive || len(data.Bytes) == 0 {
-			continue
-		}
-		var err error
-		switch data.Format {
-		case clipboard.FmtText:
-			err = d.saveText(string(data.Bytes))
-		case clipboard.FmtImage:
-			err = d.saveImage(data.Bytes)
-		}
-		if err != nil {
-			log.Printf("cliptui: %v", err)
+	for {
+		select {
+		case <-tick.C:
+			d.expire()
+		case data, ok := <-changes:
+			if !ok {
+				return ctx.Err()
+			}
+			if data.Sensitive || len(data.Bytes) == 0 {
+				continue
+			}
+			var err error
+			switch data.Format {
+			case clipboard.FmtText:
+				if d.keep.Text.Record {
+					err = d.saveText(string(data.Bytes))
+				}
+			case clipboard.FmtImage:
+				if d.keep.Images.Record {
+					err = d.saveImage(data.Bytes)
+				}
+			}
+			if err != nil {
+				log.Printf("cliptui: %v", err)
+			}
 		}
 	}
-	return ctx.Err()
+}
+
+// expire deletes unpinned clips past their kind's keep_* age, then any
+// beyond history_keep, with their mirror entries and image files.
+func (d *Daemon) expire() {
+	now := time.Now()
+	var gone []store.Clip
+	for _, k := range []struct {
+		kind store.Kind
+		keep config.Keep
+	}{{store.KindText, d.keep.Text}, {store.KindImage, d.keep.Images}} {
+		if !k.keep.Expires() {
+			continue
+		}
+		cs, err := d.st.Expire(k.kind, now.Add(-k.keep.For))
+		if err != nil {
+			log.Printf("cliptui: expire %s: %v", k.kind, err)
+		}
+		gone = append(gone, cs...)
+	}
+	if d.keep.Max > 0 {
+		cs, err := d.st.Trim(d.keep.Max)
+		if err != nil {
+			log.Printf("cliptui: trim: %v", err)
+		}
+		gone = append(gone, cs...)
+	}
+	for _, c := range gone {
+		if d.mirror {
+			mirror.Remove(c.ID)
+		}
+		// Only images this daemon stored: never a file elsewhere.
+		if c.Kind == store.KindImage && filepath.Dir(c.ImagePath) == filepath.Clean(d.imagesDir) {
+			_ = os.Remove(c.ImagePath)
+		}
+	}
+	if len(gone) > 0 {
+		log.Printf("cliptui: expired %d clip(s)", len(gone))
+	}
 }
 
 func (d *Daemon) saveText(text string) error {
@@ -83,9 +142,7 @@ func (d *Daemon) saveImage(png []byte) error {
 }
 
 func (d *Daemon) afterSave(id string) error {
-	if err := d.st.Trim(d.keep); err != nil {
-		log.Printf("cliptui: trim: %v", err)
-	}
+	d.expire()
 	if !d.mirror {
 		return nil
 	}

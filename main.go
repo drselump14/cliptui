@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"golang.design/x/clipboard"
@@ -130,9 +131,13 @@ func serve() int {
 
 	cfg, err := config.Load()
 	if err != nil {
-		// Actions don't matter to the daemon; only history_keep does, and
-		// Load still returns the default for that.
-		log.Printf("cliptui serve: config: %v (using defaults)", err)
+		// Actions don't matter to the daemon; only retention does.
+		log.Printf("cliptui serve: config: %v", err)
+	}
+	keep, err := cfg.Retention()
+	if err != nil {
+		keep, _ = config.Config{}.Retention()
+		log.Printf("cliptui serve: %v (using defaults)", err)
 	}
 
 	st, err := store.Open(paths.DBPath())
@@ -144,8 +149,9 @@ func serve() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	log.Printf("cliptui serve: watching clipboard (db %s, keep %d)", paths.DBPath(), cfg.HistoryKeep)
-	d := clipd.New(st, paths.ImagesDir(), cfg.HistoryKeep)
+	log.Printf("cliptui serve: watching clipboard (db %s; keep text %s, images %s, max %d)",
+		paths.DBPath(), keep.Text, keep.Images, keep.Max)
+	d := clipd.New(st, paths.ImagesDir(), keep)
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		return fail("daemon", err)
 	}
@@ -164,7 +170,7 @@ func importAlfred(args []string) int {
 	}
 
 	fs := flag.NewFlagSet("import-alfred", flag.ExitOnError)
-	limit := fs.Int("limit", cfg.HistoryKeep, "import at most this many of Alfred's newest items (default: history_keep, since the daemon trims beyond that anyway)")
+	limit := fs.Int("limit", cfg.HistoryKeep, "import at most this many of Alfred's newest items (default: history_keep; 0 = no limit)")
 	noMirror := fs.Bool("no-mirror", false, "don't copy imported clips to the iCloud Drive mirror")
 	dbPath := fs.String("db", alfred.DBPath(), "Alfred clipboard db")
 	fs.Parse(args)
@@ -191,14 +197,27 @@ func importAlfred(args []string) int {
 		}
 	}
 
-	res, err := alfred.Import(st, *dbPath, paths.ImagesDir(), *limit, onAdd)
+	// Only what the daemon would keep: it would expire the rest anyway.
+	keep, err := cfg.Retention()
+	if err != nil {
+		keep, _ = config.Config{}.Retention()
+	}
+	now := time.Now()
+	keeps := func(k store.Kind, t time.Time) bool {
+		if k == store.KindImage {
+			return keep.Images.Keeps(t, now)
+		}
+		return keep.Text.Keeps(t, now)
+	}
+
+	res, err := alfred.Import(st, *dbPath, paths.ImagesDir(), *limit, keeps, onAdd)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
 	fmt.Printf("imported %d clips from Alfred (%d already in cliptui", res.Added, res.Duplicates)
 	if res.SkippedOld > 0 {
-		fmt.Printf(", %d older items beyond -limit %d skipped", res.SkippedOld, *limit)
+		fmt.Printf(", %d older items skipped (past keep_text / keep_images, or -limit)", res.SkippedOld)
 	}
 	if res.SkippedFiles > 0 {
 		fmt.Printf(", %d file copies skipped", res.SkippedFiles)

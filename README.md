@@ -133,8 +133,8 @@ Links in it don't navigate.
 ## Importing Alfred's clipboard history
 
 ```sh
-cliptui import-alfred                 # newest history_keep (500) items
-cliptui import-alfred -limit 5000     # more; raise history_keep to match
+cliptui import-alfred                 # everything keep_text / keep_images keep
+cliptui import-alfred -limit 500      # at most the newest 500 of those
 cliptui import-alfred -no-mirror      # don't copy them to iCloud Drive
 ```
 
@@ -144,9 +144,27 @@ keeping their original copy times. Alfred's images are TIFFs and are
 converted to PNG. Alfred's "copied files" entries are skipped (cliptui has
 no file kind). Safe to rerun: clips already in cliptui are skipped.
 
-The daemon trims history to `history_keep` unpinned clips on its next
-save, so importing more than that only sticks if you raise
-`history_keep` in `actions.toml` first.
+Only clips your retention would keep are imported (text copied in the
+last `keep_text`, images in the last `keep_images`); the daemon would
+expire older ones anyway.
+
+## How long history is kept
+
+Like Alfred's Clipboard History settings, each kind has its own age
+limit, set in `actions.toml`:
+
+```toml
+keep_text   = "3 months"   # default
+keep_images = "7 days"     # default
+# history_keep = 5000      # optional: also cap the number of unpinned clips
+```
+
+Ages read as `24 hours`, `7 days`, `2 weeks`, `3 months`, `1 year` (or
+`24h`, `7d`, `2w`, `3mo`, `1y`), `forever`, or `off` to not record that
+kind at all. A clip's age counts from when it was last copied. Pinned
+clips are always kept. The daemon expires clips after every copy and
+once an hour, and deletes an expired image's file and iCloud mirror
+entry with it. It reads these at startup, so restart it after a change.
 
 ## Running the daemon
 
@@ -183,7 +201,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `enter` | copy the clip, quit, and paste it into the window you came from |
 | `y` | copy the clip to the clipboard and quit (no paste) |
 | `p` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
-| `P` | pin / unpin (pinned clips are never trimmed; they keep their place in the list) |
+| `P` | pin / unpin (pinned clips never expire; they keep their place in the list) |
 | `d` | delete, after asking: `y` or `d` confirms, any other key keeps the clip |
 | `l` (or `tab`, `→`) | actions menu: in it `j`/`k` move, `l`/`enter` run, `h`/`esc` back |
 | `esc` | clear the filter if one is applied, otherwise quit |
@@ -247,7 +265,8 @@ label and rule name, not by the hidden text.
 run) holds actions: shell commands that run on the selected clip.
 
 ```toml
-history_keep = 500   # unpinned clips kept; oldest are trimmed
+keep_text   = "3 months"   # how long unpinned clips are kept (see above)
+keep_images = "7 days"
 # The `tui clip` popup (a kitty window titled "clip"); ignored elsewhere.
 popup_opacity = 0.8               # background opacity; kitty blurs behind it
 window_grid   = "96:20:9:42:2:11"  # yabai grid with the preview hidden
