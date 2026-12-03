@@ -82,10 +82,15 @@ enum Backend {
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
+        // Not waitUntilExit: it spins the caller's run loop and, on the
+        // main thread, returned ~230ms after the child had exited: twice
+        // per opening (config, list).
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
         try p.run()
         let data = out.fileHandleForReading.readDataToEndOfFile()
         let errData = err.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
+        done.wait()
         if p.terminationStatus != 0 {
             var msg = String(decoding: errData.isEmpty ? data : errData, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)

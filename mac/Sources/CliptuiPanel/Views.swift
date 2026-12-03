@@ -329,7 +329,7 @@ struct PreviewView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(meta(c)).font(.system(size: model.metrics.small)).foregroundStyle(.secondary)
                 if c.isImage {
-                    if let img = NSImage(contentsOfFile: c.image_path) {
+                    if let img = Thumbnails.image(c.image_path) {
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFit()

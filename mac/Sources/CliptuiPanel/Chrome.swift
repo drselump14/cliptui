@@ -87,6 +87,7 @@ final class PreviewPanel {
     private let window: PreviewWindow
     private let chrome: Chrome
     private let model: Model
+    private let shown = Shown()
     private let gap: CGFloat = 12
     private let margin: CGFloat = 24
     private let pad: CGFloat = 12
@@ -102,17 +103,21 @@ final class PreviewPanel {
         // the preview isn't interactive.
         window.ignoresMouseEvents = true
 
-        let host = NSHostingView(rootView: PreviewPanelView(model: model))
+        let host = NSHostingView(rootView: PreviewPanelView(model: model, shown: shown))
         chrome = Chrome(content: host)
         window.contentView = chrome.container
     }
 
-    func hide() { window.orderOut(nil) }
+    func hide() {
+        window.orderOut(nil)
+        shown.on = false
+    }
 
     /// Shows the preview at exactly frame: docked over the terminal UI's
     /// pane inside its kitty window.
     func show(at frame: NSRect) {
         guard model.current != nil else { hide(); return }
+        shown.on = true
         if window.frame != frame { window.setFrame(frame, display: true) }
         if !window.isVisible { window.orderFrontRegardless() }
         chrome.apply(to: window, opacity: model.look.opacity, blur: model.look.blur)
@@ -145,17 +150,25 @@ final class PreviewPanel {
         let x = onRight ? main.maxX + gap : main.minX - gap - size.width
         let y = max(main.maxY - size.height, sf.minY + margin)
         let frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+        shown.on = true
         if window.frame != frame { window.setFrame(frame, display: true) }
         if !window.isVisible { window.orderFrontRegardless() }
         chrome.apply(to: window, opacity: model.look.opacity, blur: model.look.blur)
     }
 }
 
+/// Whether the preview window is on screen. While it isn't, its view
+/// draws nothing, so a hidden preview never decodes images or loads HTML.
+final class Shown: ObservableObject {
+    @Published var on = false
+}
+
 struct PreviewPanelView: View {
     @ObservedObject var model: Model
+    @ObservedObject var shown: Shown
 
     var body: some View {
-        PreviewView(model: model)
+        Group { if shown.on { PreviewView(model: model) } }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .font(.system(size: model.metrics.base))
