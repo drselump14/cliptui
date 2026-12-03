@@ -17,7 +17,8 @@ history with the same keys and calls the `cliptui` binary for its data.
 Things it deliberately skips:
 
 - **Passwords.** Copies that password managers mark as concealed/transient
-  (the nspasteboard.org convention) are never stored.
+  (the nspasteboard.org convention) are never stored. For anything else,
+  use [secure copy](#secure-copy).
 - **Duplicates.** Copying something that's already in history moves it
   back to the top and bumps its copy count; no second row.
 
@@ -165,6 +166,33 @@ kind at all. A clip's age counts from when it was last copied. Pinned
 clips are always kept. The daemon expires clips after every copy and
 once an hour, and deletes an expired image's file and iCloud mirror
 entry with it. It reads these at startup, so restart it after a change.
+
+## Secure copy
+
+`cliptui secure-copy` copies the front app's selection without it entering
+history: it presses ⌘C for you, then marks what was copied as concealed
+(`org.nspasteboard.ConcealedType`), the same mark password managers use.
+cliptui skips it, and so do other clipboard managers and sync tools that
+honor the convention. Paste it as usual.
+
+Bind it to a global hotkey with whatever you use for hotkeys, e.g.:
+
+```sh
+cliptui secure-copy              # copy, never recorded
+cliptui secure-copy -clear 30s   # and empty the clipboard 30s later,
+                                 # unless you've copied something else
+```
+
+- The app that runs it (Hammerspoon, skhd, your terminal) needs
+  Accessibility access to press ⌘C: System Settings > Privacy & Security >
+  Accessibility. Without it the command says so and copies nothing.
+- It presses the key at the C position of a US layout, so it may not be
+  ⌘C on layouts that move C (Dvorak, Colemak).
+- With nothing selected it changes nothing and exits 1.
+- While it runs it also tells the daemon to skip changes for a moment
+  (`pause-until` in the data folder, a second or two), so the unmarked
+  copy is never caught before it's marked.
+- `-clear` leaves a small background process waiting that long.
 
 ## Running the daemon
 

@@ -15,6 +15,7 @@ import (
 
 	"cliptui/internal/config"
 	"cliptui/internal/mirror"
+	"cliptui/internal/securecopy"
 	"cliptui/internal/store"
 )
 
@@ -27,6 +28,10 @@ type Daemon struct {
 	imagesDir string
 	keep      config.Retention
 	mirror    bool
+
+	// PauseFile, if set, is where `cliptui secure-copy` asks the daemon
+	// to skip changes for a moment (see securecopy.Pause).
+	PauseFile string
 }
 
 func New(st *store.Store, imagesDir string, keep config.Retention) *Daemon {
@@ -55,6 +60,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 				return ctx.Err()
 			}
 			if data.Sensitive || len(data.Bytes) == 0 {
+				continue
+			}
+			if d.PauseFile != "" && securecopy.Paused(d.PauseFile, time.Now()) {
+				log.Printf("cliptui: skipped a copy (secure-copy)")
 				continue
 			}
 			var err error

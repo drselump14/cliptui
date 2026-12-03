@@ -3,6 +3,7 @@
 //	cliptui          open the picker TUI (j/k, / to filter, enter copies back)
 //	cliptui serve    run the clipboard-watching daemon (launchd runs this)
 //	cliptui import-alfred   copy Alfred's clipboard history into cliptui
+//	cliptui secure-copy     copy the selection without keeping it in history
 package main
 
 import (
@@ -11,7 +12,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -23,6 +26,7 @@ import (
 	"cliptui/internal/config"
 	"cliptui/internal/mirror"
 	"cliptui/internal/paths"
+	"cliptui/internal/securecopy"
 	"cliptui/internal/store"
 	"cliptui/internal/ui"
 )
@@ -32,6 +36,9 @@ const usage = `usage:
   cliptui serve    watch the clipboard and record history (run by launchd)
   cliptui import-alfred [-limit N] [-no-mirror]
                    copy Alfred's clipboard history (text and images) into cliptui
+  cliptui secure-copy [-clear DURATION] [-wait DURATION]
+                   copy the front app's selection (⌘C) without it entering
+                   history; bind it to a global hotkey
 
 used by the macOS panel (mac/):
   cliptui list | pin ID | delete ID | config | preview ID | run-action KEY|#N ID`
@@ -43,6 +50,10 @@ func main() {
 			os.Exit(serve())
 		case "import-alfred":
 			os.Exit(importAlfred(os.Args[2:]))
+		case "secure-copy":
+			os.Exit(secureCopy(os.Args[2:]))
+		case "_clear-after":
+			os.Exit(clearAfter(os.Args[2:]))
 		case "-h", "--help", "help":
 			fmt.Println(usage)
 			return
@@ -152,6 +163,7 @@ func serve() int {
 	log.Printf("cliptui serve: watching clipboard (db %s; keep text %s, images %s, max %d)",
 		paths.DBPath(), keep.Text, keep.Images, keep.Max)
 	d := clipd.New(st, paths.ImagesDir(), keep)
+	d.PauseFile = securecopy.PauseFile(paths.DataDir())
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		return fail("daemon", err)
 	}
@@ -226,5 +238,53 @@ func importAlfred(args []string) int {
 		fmt.Printf(", %d images unreadable", res.Failed)
 	}
 	fmt.Println(")")
+	return 0
+}
+
+// secureCopy copies the front app's selection marked as concealed, so
+// neither cliptui nor other clipboard managers keep it. With -clear it
+// leaves a detached process behind that empties the clipboard later,
+// unless something else was copied meanwhile.
+func secureCopy(args []string) int {
+	fs := flag.NewFlagSet("secure-copy", flag.ExitOnError)
+	clearIn := fs.Duration("clear", 0, "empty the clipboard after this long, if it still holds the secret (e.g. 30s; 0 = never)")
+	wait := fs.Duration("wait", time.Second, "how long to wait for the front app to copy")
+	fs.Parse(args)
+
+	n, err := securecopy.Copy(securecopy.Options{
+		PauseFile: securecopy.PauseFile(paths.DataDir()),
+		Wait:      *wait,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cliptui secure-copy:", err)
+		return 1
+	}
+	if *clearIn > 0 {
+		exe, err := os.Executable()
+		if err == nil {
+			cmd := exec.Command(exe, "_clear-after", strconv.Itoa(n), clearIn.String())
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			err = cmd.Start()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cliptui secure-copy: can't schedule the clear:", err)
+			return 1
+		}
+	}
+	return 0
+}
+
+// clearAfter is secure-copy's detached helper: _clear-after COUNT DURATION.
+func clearAfter(args []string) int {
+	if len(args) != 2 {
+		return 2
+	}
+	n, err1 := strconv.Atoi(args[0])
+	d, err2 := time.ParseDuration(args[1])
+	if err1 != nil || err2 != nil {
+		return 2
+	}
+	time.Sleep(d)
+	securecopy.ClearIf(n)
 	return 0
 }
