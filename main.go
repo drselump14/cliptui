@@ -29,6 +29,7 @@ import (
 	"cliptui/internal/config"
 	"cliptui/internal/mirror"
 	"cliptui/internal/paths"
+	"cliptui/internal/rules"
 	"cliptui/internal/securecopy"
 	"cliptui/internal/store"
 	"cliptui/internal/ui"
@@ -167,6 +168,7 @@ func serve() int {
 		paths.DBPath(), keep.Text, keep.Images, keep.Max)
 	d := clipd.New(st, paths.ImagesDir(), keep)
 	d.PauseFile = securecopy.PauseFile(paths.DataDir())
+	d.Rules = liveRules()
 	if err := d.Run(ctx); err != nil && ctx.Err() == nil {
 		return fail("daemon", err)
 	}
@@ -242,6 +244,33 @@ func importAlfred(args []string) int {
 	}
 	fmt.Println(")")
 	return 0
+}
+
+// liveRules returns the rules from actions.toml, read again whenever the
+// file changes, so editing an on_copy needs no daemon restart.
+func liveRules() func() *rules.Set {
+	var (
+		mod time.Time
+		set *rules.Set
+	)
+	return func() *rules.Set {
+		fi, err := os.Stat(config.Path())
+		if set != nil && (err != nil || fi.ModTime().Equal(mod)) {
+			return set
+		}
+		if err == nil {
+			mod = fi.ModTime()
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			log.Printf("cliptui serve: config: %v", err)
+		}
+		set, err = rules.New(cfg.Rules, cfg.UseBuiltinRules())
+		if err != nil {
+			log.Printf("cliptui serve: %v", err)
+		}
+		return set
+	}
 }
 
 // secureCopy copies, marked as concealed so neither cliptui nor other

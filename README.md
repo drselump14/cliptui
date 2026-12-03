@@ -375,6 +375,10 @@ preview_cmd = "curl -sL --max-time 8 {{text}}"   # fetch the page for the previe
 name        = "ocr"
 kind        = "image"
 preview_cmd = "shortcuts run 'Extract Text' --input-path {{file}}"
+
+[[rules]]
+name    = "secret"   # a built-in's name and no match: uses its pattern
+on_copy = "~/.config/cliptui/scripts/save-to-1password.sh"
 ```
 
 - `mask` hides the text in the list and the preview, in the panel and the
@@ -391,6 +395,21 @@ preview_cmd = "shortcuts run 'Extract Text' --input-path {{file}}"
   15 s. An image clip with a `preview_cmd` (OCR, say) shows the output
   instead of the image. Test one with
   `cliptui preview ID` (ids come from `cliptui list`).
+- `on_copy` runs in the daemon when a text clip the rule matches is copied
+  for the first time, from any app (a site's "Copy API key" button, say).
+  It gets the clip like an action does: text on stdin, `$CLIPTUI_ID`,
+  plus `$CLIPTUI_RULE`. Whatever it prints replaces the clipboard, unless
+  you've copied something else in the meantime. It may wait on a dialog
+  (it's stopped after 10 minutes), and one runs at a time: a copy that
+  matches while one is running is just stored. Copying a clip that's
+  already in history doesn't run it again. The clip's iCloud mirror
+  entry waits until it finishes, so a hook that deletes the clip
+  (`cliptui delete "$CLIPTUI_ID"`) keeps it off iCloud. Failures go to
+  the daemon log. The daemon rereads `actions.toml` when it changes.
+- A rule named after a built-in one, without a `match`, takes the
+  built-in's pattern and fills in anything you didn't set. For `secret`
+  that's the known key formats only, not password-like strings, which the
+  built-in rule still masks after it.
 - `name` is what actions' `rule = "..."` refers to.
 
 Built-in rules (`builtin_rules = false` at the top level turns them off):

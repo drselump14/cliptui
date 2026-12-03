@@ -9,12 +9,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.design/x/clipboard"
 
 	"cliptui/internal/config"
 	"cliptui/internal/mirror"
+	"cliptui/internal/rules"
 	"cliptui/internal/securecopy"
 	"cliptui/internal/store"
 )
@@ -32,10 +35,24 @@ type Daemon struct {
 	// PauseFile, if set, is where `cliptui secure-copy` asks the daemon
 	// to skip changes for a moment (see securecopy.Pause).
 	PauseFile string
+	// Rules, if set, gives the current rules: a rule's on_copy runs when
+	// a text clip it matches is copied for the first time.
+	Rules func() *rules.Set
+
+	hookBusy    atomic.Bool
+	hookTimeout time.Duration
+	mu          sync.Mutex
+	lastHookOut string
+	// The clipboard as on_copy sees it; tests swap these.
+	readText  func() string
+	writeText func(string) error
 }
 
 func New(st *store.Store, imagesDir string, keep config.Retention) *Daemon {
-	return &Daemon{st: st, imagesDir: imagesDir, keep: keep, mirror: mirror.Available()}
+	return &Daemon{
+		st: st, imagesDir: imagesDir, keep: keep, mirror: mirror.Available(),
+		hookTimeout: hookTimeout, readText: clipboardText, writeText: setClipboardText,
+	}
 }
 
 // Run watches the clipboard until ctx is canceled.
@@ -125,9 +142,22 @@ func (d *Daemon) expire() {
 
 func (d *Daemon) saveText(text string) error {
 	hash := store.HashText(text)
+	existed, err := d.st.Exists(hash)
+	if err != nil {
+		return err
+	}
 	id, err := d.st.Upsert(store.KindText, text, "", hash)
 	if err != nil {
 		return err
+	}
+	if !existed && d.Rules != nil {
+		if c, err := d.st.Get(id); err == nil {
+			if r, ok := d.hookFor(c); ok {
+				d.expire()
+				go d.runHook(r, c) // mirrors the clip when it's done
+				return nil
+			}
+		}
 	}
 	return d.afterSave(id)
 }

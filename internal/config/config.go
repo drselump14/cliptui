@@ -67,6 +67,10 @@ type Rule struct {
 	Mask       bool   `toml:"mask" json:"mask"`
 	Preview    string `toml:"preview" json:"preview"` // "text" (default) or "html"
 	PreviewCmd string `toml:"preview_cmd" json:"preview_cmd"`
+	// OnCopy runs (through sh -c, in the daemon) when a clip this rule
+	// matches is copied for the first time: the text on stdin, the clip
+	// in $CLIPTUI_ID etc. Its stdout, if any, replaces the clipboard.
+	OnCopy string `toml:"on_copy" json:"on_copy"`
 }
 
 type Config struct {
@@ -175,6 +179,10 @@ const example = `# cliptui settings. Actions are Alfred-style commands you run o
 # name        = "ocr"
 # kind        = "image"
 # preview_cmd = "shortcuts run 'Extract Text' --input-path {{file}}"
+#
+# [[rules]]
+# name    = "secret"   # a built-in's name, no match: uses its pattern
+# on_copy = "~/.config/cliptui/scripts/save-to-1password.sh"   # run on new copies
 `
 
 // Load reads ~/.config/cliptui/actions.toml, writing a commented example

@@ -93,3 +93,26 @@ func TestPreviewTimeout(t *testing.T) {
 		t.Error("timeout didn't cut the command off")
 	}
 }
+
+// A user rule named after a built-in, with no match of its own, takes the
+// built-in's pattern (but not its password guess) and keeps its own extras.
+func TestUserRuleInheritsBuiltin(t *testing.T) {
+	s, err := New([]config.Rule{{Name: "secret", OnCopy: "save"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Clip{Kind: store.KindText, Text: "sk-" + strings.Repeat("a1B2", 8)}
+	r, ok := s.Match(key)
+	if !ok || r.OnCopy != "save" || !r.Mask {
+		t.Errorf("API key: got %+v, %v; want the user's secret rule, masked, with on_copy", r, ok)
+	}
+	pw := store.Clip{Kind: store.KindText, Text: "Tr0ub4dor&3xyz"}
+	r, ok = s.Match(pw)
+	if !ok || r.Name != "secret" || r.OnCopy != "" {
+		t.Errorf("password-like: got %+v, %v; want the built-in secret rule (no on_copy)", r, ok)
+	}
+	plain := store.Clip{Kind: store.KindText, Text: "hello world"}
+	if r, ok := s.Match(plain); ok {
+		t.Errorf("plain text matched %+v", r)
+	}
+}

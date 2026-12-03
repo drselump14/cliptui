@@ -108,6 +108,13 @@ func (s *Store) Upsert(kind Kind, text, imagePath, hash string) (string, error) 
 	return id, err
 }
 
+// Exists reports whether a clip with this hash is stored.
+func (s *Store) Exists(hash string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM clips WHERE hash = ?`, hash).Scan(&n)
+	return n > 0, err
+}
+
 // Import inserts a clip copied at ts (from another clipboard manager's
 // history), keeping that time as its created/updated time. A clip whose
 // hash is already stored is left alone, so importing twice is harmless.

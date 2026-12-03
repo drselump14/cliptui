@@ -70,8 +70,16 @@ type Set struct {
 // New compiles the user's rules followed by the built-in ones (when
 // builtin). A rule whose regexp doesn't compile is left out and
 // reported in err; the rest still apply.
+//
+// A user rule named after a built-in one, without its own match, takes
+// the built-in's pattern and fills its other unset fields from it: so
+// `name = "secret"` plus `on_copy` hooks every known key format. Only
+// the built-in itself also catches password-like strings.
 func New(user []config.Rule, builtin bool) (*Set, error) {
-	all := append([]config.Rule{}, user...)
+	all := make([]config.Rule, 0, len(user)+len(Builtin))
+	for _, r := range user {
+		all = append(all, inherit(r))
+	}
 	if builtin {
 		all = append(all, Builtin...)
 	}
@@ -96,6 +104,31 @@ func New(user []config.Rule, builtin bool) (*Set, error) {
 		return s, fmt.Errorf("rules skipped: %s", strings.Join(bad, "; "))
 	}
 	return s, nil
+}
+
+// inherit fills a user rule from the built-in of the same name when it
+// has no match of its own.
+func inherit(r config.Rule) config.Rule {
+	if r.Match != "" {
+		return r
+	}
+	for _, b := range Builtin {
+		if b.Name != r.Name {
+			continue
+		}
+		r.Match = b.Match
+		if r.Kind == "" {
+			r.Kind = b.Kind
+		}
+		r.Mask = r.Mask || b.Mask
+		if r.Preview == "" {
+			r.Preview = b.Preview
+		}
+		if r.PreviewCmd == "" {
+			r.PreviewCmd = b.PreviewCmd
+		}
+	}
+	return r
 }
 
 // Match returns the first rule that applies to c.
