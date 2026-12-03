@@ -43,6 +43,9 @@ const usage = `usage:
   cliptui secure-copy [-clear DURATION] [-wait DURATION] [-]
                    copy without it entering history: piped input, or else
                    the front app's selection (presses ⌘C; bind to a hotkey)
+  cliptui clear SPAN
+                   delete unpinned clips copied in the last SPAN (5m, 10m,
+                   1h, 2d) or all of them (all); pinned clips stay
 
 used by the macOS panel (mac/):
   cliptui list | pin ID | delete ID | config | preview ID | run-action KEY|#N ID`

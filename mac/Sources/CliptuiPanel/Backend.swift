@@ -105,6 +105,12 @@ enum Backend {
 
     static func togglePin(_ id: String) throws { _ = try run(["pin", id]) }
     static func delete(_ id: String) throws { _ = try run(["delete", id]) }
+    /// `cliptui clear SPAN`: drops unpinned clips copied in the last SPAN
+    /// (or all); returns its "cleared N clips" line.
+    static func clear(_ span: String) throws -> String {
+        String(decoding: try run(["clear", span]), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// Runs the index-th action from actions.toml; returns its stdout.
     static func runAction(index: Int, _ id: String) throws -> String {

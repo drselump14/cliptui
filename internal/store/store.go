@@ -148,6 +148,16 @@ func (s *Store) Trim(keep int) ([]Clip, error) {
 		SELECT id FROM clips WHERE pinned = 0 ORDER BY updated_at DESC LIMIT ?)`, keep)
 }
 
+// ClearSince deletes unpinned clips last copied at or after since and
+// returns them (a zero since clears every unpinned clip). Like Alfred's
+// "clear last 5 minutes": undo a burst of copies you didn't want kept.
+func (s *Store) ClearSince(since time.Time) ([]Clip, error) {
+	if since.IsZero() {
+		return s.deleteWhere(`pinned = 0`)
+	}
+	return s.deleteWhere(`pinned = 0 AND updated_at >= ?`, since.Unix())
+}
+
 // deleteWhere deletes the rows matching where (in one transaction) and
 // returns what they were.
 func (s *Store) deleteWhere(where string, args ...any) ([]Clip, error) {

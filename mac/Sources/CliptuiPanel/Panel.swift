@@ -147,6 +147,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             m.answerDelete(!ctrl && (ch == "y" || ch == "d"))
             return true
         }
+        // So does a clear asking for its span (1, 2; else cancels).
+        if m.confirmingClear {
+            m.answerClear(ctrl ? "" : ch)
+            return true
+        }
 
         if m.menu != nil { return handleMenu(e, key: key, ch: ch, ctrl: ctrl) }
 
@@ -216,6 +221,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         case "p": m.preview.toggle()
         case "P": m.togglePin()
         case "d": m.askDelete()
+        case "T": m.toggleKind("text")
+        case "I": m.toggleKind("image")
+        case "C": m.askClear()
         case "q": hide()
         default:
             if let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {

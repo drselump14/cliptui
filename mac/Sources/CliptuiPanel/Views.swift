@@ -97,7 +97,9 @@ struct PanelView: View {
 
     private var footer: some View {
         Group {
-            if let s = model.status {
+            if model.confirmingClear {
+                clearPrompt
+            } else if let s = model.status {
                 Text(s).foregroundStyle(model.statusIsError ? Color.red : Color.accent)
             } else if model.menu != nil {
                 hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
@@ -114,9 +116,42 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, minHeight: model.metrics.footer, maxHeight: model.metrics.footer, alignment: .leading)
     }
 
+    /// C waiting for a span: a red-tinted bar of keycaps, a note under it.
+    private var clearPrompt: some View {
+        let spans = Model.clearSpans.enumerated().map { ("\($0.offset + 1)", $0.element) }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                HStack(spacing: 5) {
+                    Image(systemName: "trash.fill")
+                    Text("Clear last").fontWeight(.semibold)
+                }
+                .foregroundStyle(Color.danger)
+                ForEach(spans, id: \.0) { k, span in
+                    HStack(spacing: 4) {
+                        clearKey(k)
+                        Text(span).foregroundStyle(Color.primary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            Text("Pinned clips stay · any other key cancels")
+                .foregroundStyle(Color.metaGray)
+        }
+    }
+
+    private func clearKey(_ k: String) -> some View {
+        Text(k)
+            .font(.system(size: model.metrics.small - 1, weight: .semibold).monospaced())
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: model.metrics.small + 4)
+            .background(Color.danger.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+    }
+
     private var hints: some View {
         let pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
-                     ("p", "preview"), ("P", "pin"), ("d", "del"), ("esc", "close")]
+                     ("p", "preview"), ("P", "pin"), ("d", "del"), ("T/I", "text/img"), ("C", "clear"),
+                     ("esc", "close")]
         return hintRows(pairs)
     }
 

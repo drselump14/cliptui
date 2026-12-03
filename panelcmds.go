@@ -28,7 +28,7 @@ const previewTimeout = 15 * time.Second
 // isn't one of them.
 func panelCmd(name string, args []string) (code int, ok bool) {
 	switch name {
-	case "list", "pin", "delete", "config", "run-action", "preview":
+	case "list", "pin", "delete", "config", "run-action", "preview", "clear":
 	default:
 		return 0, false
 	}
@@ -65,8 +65,8 @@ func panelCmd(name string, args []string) (code int, ok bool) {
 		}
 	}
 
-	// Every remaining command but list takes the clip id last.
-	need := map[string]int{"list": 0, "pin": 1, "delete": 1, "run-action": 2, "preview": 1}[name]
+	// Every remaining command but list and clear takes the clip id last.
+	need := map[string]int{"list": 0, "pin": 1, "delete": 1, "run-action": 2, "preview": 1, "clear": 1}[name]
 	if len(args) != need {
 		return fail(fmt.Errorf("want %d argument(s), got %d", need, len(args))), true
 	}
@@ -82,6 +82,19 @@ func panelCmd(name string, args []string) (code int, ok bool) {
 			out[i] = wire.FromClip(c, rs)
 		}
 		return writeJSON(out), true
+
+	case "clear":
+		// SPAN: 5m, 10m, 1h, 2d, or all. Pinned clips always stay.
+		since, err := clipops.ClearCutoff(args[0], time.Now())
+		if err != nil {
+			return fail(err), true
+		}
+		n, err := clipops.ClearSince(st, since)
+		if err != nil {
+			return fail(err), true
+		}
+		fmt.Printf("cleared %d clip%s\n", n, map[bool]string{true: "", false: "s"}[n == 1])
+		return 0, true
 
 	case "pin":
 		c, err := clipops.TogglePin(st, args[0])

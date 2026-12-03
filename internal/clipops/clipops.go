@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 
 	"cliptui/internal/config"
 	"cliptui/internal/mirror"
@@ -44,6 +46,46 @@ func Delete(st *store.Store, c store.Clip) error {
 		_ = os.Remove(c.ImagePath)
 	}
 	return nil
+}
+
+// ClearSince removes unpinned clips copied at or after since (all of
+// them for a zero since), with their mirror files and image blobs, and
+// returns how many went.
+func ClearSince(st *store.Store, since time.Time) (int, error) {
+	gone, err := st.ClearSince(since)
+	for _, c := range gone {
+		mirror.Remove(c.ID)
+		if c.Kind == store.KindImage && c.ImagePath != "" {
+			_ = os.Remove(c.ImagePath)
+		}
+	}
+	return len(gone), err
+}
+
+// ClearSpans are the spans offered for clearing, in the TUI and panel.
+// "all" is left out on purpose: wiping history is CLI-only (cliptui clear all).
+var ClearSpans = []string{"5m", "15m"}
+
+// ClearCutoff turns a span ("5m", "1h30m", "2d", or "all") into the time
+// ClearSince clears from: now minus the span, or zero for "all".
+func ClearCutoff(span string, now time.Time) (time.Time, error) {
+	span = strings.TrimSpace(strings.ToLower(span))
+	if span == "all" {
+		return time.Time{}, nil
+	}
+	var d time.Duration
+	var err error
+	if days, ok := strings.CutSuffix(span, "d"); ok {
+		var n int
+		n, err = strconv.Atoi(days)
+		d = time.Duration(n) * 24 * time.Hour
+	} else {
+		d, err = time.ParseDuration(span)
+	}
+	if err != nil || d <= 0 {
+		return time.Time{}, fmt.Errorf("bad span %q: want e.g. 5m, 10m, 1h, 2d or all", span)
+	}
+	return now.Add(-d), nil
 }
 
 // FindAction returns the action bound to key.

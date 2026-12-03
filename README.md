@@ -167,6 +167,20 @@ clips are always kept. The daemon expires clips after every copy and
 once an hour, and deletes an expired image's file and iCloud mirror
 entry with it. It reads these at startup, so restart it after a change.
 
+## Clearing recent history
+
+Like Alfred's "clear last 5 minutes": drop what you just copied without
+going clip by clip. `C` in the picker or the panel, or from a shell:
+
+```sh
+cliptui clear 5m     # unpinned clips copied in the last 5 minutes
+cliptui clear 2h     # any Go duration, or 2d for days
+cliptui clear all    # every unpinned clip
+```
+
+Pinned clips always stay. It only edits history: whatever is on the
+clipboard right now stays there.
+
 ## Secure copy
 
 `cliptui secure-copy` copies without the copy entering history. What it
@@ -238,6 +252,8 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `P` | pin / unpin (pinned clips never expire; they keep their place in the list) |
 | `d` | delete, after asking: `y` or `d` confirms, any other key keeps the clip |
 | `o` | open a URL clip with your default browser (or whatever handles web links) |
+| `T` / `I` | show only text / image clips; the same key again shows all |
+| `C` | clear recent history: then `1` 5m, `2` 15m; any other key cancels. Pinned clips always stay |
 | `l` (or `tab`, `→`) | actions menu: in it `j`/`k` move, `l`/`enter` run, `h`/`esc` back |
 | `esc` | clear the filter if one is applied, otherwise quit |
 | `q`, `ctrl+c` | quit |

@@ -16,6 +16,10 @@ final class Model: ObservableObject {
     @Published var searching = false
     /// The clip a delete is waiting on y/d to confirm.
     @Published private(set) var confirmingDelete: String?
+    /// C asked which span to clear; the next key answers (answerClear).
+    @Published private(set) var confirmingClear = false
+    /// T / I narrow the list to "text" / "image" clips; nil shows all.
+    @Published private(set) var kind: String?
     private(set) var search = SearchQuery("")
     @Published private(set) var selected = 0
     @Published private(set) var offset = 0
@@ -50,6 +54,8 @@ final class Model: ObservableObject {
         query = ""
         searching = false
         confirmingDelete = nil
+        confirmingClear = false
+        kind = nil
         search = SearchQuery("")
         preview = false
         status = nil
@@ -90,11 +96,12 @@ final class Model: ObservableObject {
     /// history order (newest first).
     func refilter(keeping id: String? = nil) {
         search = SearchQuery(query)
+        let base = kind.map { k in all.filter { $0.kind == k } } ?? all
         if search.isEmpty {
-            shown = all
+            shown = base
         } else {
             var ranked: [(Int, Int, Int, Clip)] = []
-            for (i, c) in all.enumerated() {
+            for (i, c) in base.enumerated() {
                 if let (weakest, sum) = search.rank(haystack(c)) {
                     ranked.append((-weakest, -sum, i, c))
                 }
@@ -271,6 +278,49 @@ final class Model: ObservableObject {
             setStatus(c.pinned ? "unpinned" : "pinned")
             reload(keeping: c.id)
         } catch { setStatus("pin: \(error)", error: true) }
+    }
+
+    /// T / I: show only text / image clips; the same key again shows all.
+    func toggleKind(_ k: String) {
+        kind = kind == k ? nil : k
+        refilter()
+        select(0)
+        switch kind {
+        case "text": setStatus("showing text clips")
+        case "image": setStatus("showing images")
+        default: setStatus("showing all clips")
+        }
+    }
+
+    /// The spans C offers, keyed 1... in order (no "all": CLI only).
+    /// Same as clipops.ClearSpans in the Go side.
+    static let clearSpans = ["5m", "15m"]
+
+    /// C asks how far back to clear; the next key answers (answerClear).
+    func askClear() {
+        menu = nil
+        confirmingClear = true
+        setStatus(nil) // the footer shows the prompt (PanelView.clearPrompt)
+    }
+
+    func answerClear(_ ch: String) {
+        confirmingClear = false
+        let span: String?
+        if let n = Int(ch), Self.clearSpans.indices.contains(n - 1) {
+            span = Self.clearSpans[n - 1]
+        } else {
+            span = nil
+        }
+        guard let span else {
+            setStatus("not cleared")
+            return
+        }
+        do {
+            let out = try Backend.clear(span)
+            reload()
+            select(0)
+            setStatus(out + " (last \(span))")
+        } catch { setStatus("clear: \(error)", error: true) }
     }
 
     /// d asks first; the next key answers (see answerDelete).

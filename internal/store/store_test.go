@@ -68,3 +68,40 @@ func TestTrimReturnsDeleted(t *testing.T) {
 		t.Fatalf("trim: %+v, %v; want the oldest, \"a\"", gone, err)
 	}
 }
+
+func TestClearSince(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	add := func(s string, age time.Duration) string {
+		id, err := st.Import(KindText, s, "", HashText(s), now.Add(-age))
+		if err != nil || id == "" {
+			t.Fatalf("import %q: %v", s, err)
+		}
+		return id
+	}
+	add("just now", time.Minute)
+	add("an hour ago", time.Hour)
+	pinned := add("pinned now", 2*time.Minute)
+	if err := st.TogglePin(pinned); err != nil {
+		t.Fatal(err)
+	}
+
+	gone, err := st.ClearSince(now.Add(-5 * time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || gone[0].Text != "just now" {
+		t.Fatalf("cleared %+v, want only \"just now\"", gone)
+	}
+	// zero time: every unpinned clip, never the pinned one
+	if gone, _ := st.ClearSince(time.Time{}); len(gone) != 1 || gone[0].Text != "an hour ago" {
+		t.Fatalf("clear all removed %+v", gone)
+	}
+	if clips, _ := st.List(); len(clips) != 1 || !clips[0].Pinned {
+		t.Fatalf("left %+v, want only the pinned clip", clips)
+	}
+}

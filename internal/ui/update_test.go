@@ -186,3 +186,57 @@ func TestScrollWindow(t *testing.T) {
 		t.Fatalf("g: offset %d, want 0", m.offset)
 	}
 }
+
+// T and I narrow the list to text / image clips (same key again: all);
+// C then a span key clears recent unpinned clips, other keys cancel.
+func TestKindFilterAndClear(t *testing.T) {
+	t.Setenv("CLIPTUI_ICLOUD_DIR", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	imp := func(kind store.Kind, s string, age time.Duration) {
+		if _, err := st.Import(kind, s, "", store.HashText(string(kind)+s), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imp(store.KindText, "fresh text", time.Minute)
+	imp(store.KindImage, "", 2*time.Minute)
+	imp(store.KindText, "old text", 2*time.Hour)
+
+	m, err := New(context.Background(), st, config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	count := func() int { return len(m.list.VisibleItems()) }
+
+	m = drive(t, m, keyMsg("I"))
+	if count() != 1 {
+		t.Fatalf("I shows %d clips, want the 1 image", count())
+	}
+	m = drive(t, m, keyMsg("T"))
+	if count() != 2 {
+		t.Fatalf("T shows %d clips, want 2 text", count())
+	}
+	m = drive(t, m, keyMsg("T"))
+	if count() != 3 {
+		t.Fatalf("T again shows %d clips, want all 3", count())
+	}
+
+	m = drive(t, m, keyMsg("C"))
+	m = drive(t, m, keyMsg("x")) // cancels
+	if clips, _ := st.List(); len(clips) != 3 {
+		t.Fatalf("a cancelled clear deleted clips: %d left", len(clips))
+	}
+	m = drive(t, m, keyMsg("C"))
+	m = drive(t, m, keyMsg("1")) // 5m
+	clips, _ := st.List()
+	if len(clips) != 1 || clips[0].Text != "old text" || count() != 1 {
+		t.Fatalf("after clearing 5m: store %+v, list shows %d", clips, count())
+	}
+	if !strings.Contains(m.status, "cleared 2 clips") {
+		t.Errorf("status %q", m.status)
+	}
+}

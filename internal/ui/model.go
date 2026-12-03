@@ -65,6 +65,9 @@ var (
 	keyDown  = key.NewBinding(key.WithKeys("ctrl+d", "ctrl+f", "pgdown"))
 	keyUp    = key.NewBinding(key.WithKeys("ctrl+u", "ctrl+b", "pgup"))
 	keyDel   = key.NewBinding(key.WithKeys("d"))
+	keyText  = key.NewBinding(key.WithKeys("T"))
+	keyImage = key.NewBinding(key.WithKeys("I"))
+	keyClear = key.NewBinding(key.WithKeys("C"))
 	keyForce = key.NewBinding(key.WithKeys("ctrl+c"))
 )
 
@@ -87,6 +90,10 @@ type Model struct {
 	status     string
 	statusErr  bool
 	confirmDel string // id of the clip a delete waits on y/d for; "" if none
+	// confirmClear: C asked which span to clear; the next key answers.
+	confirmClear bool
+	// kind narrows the list to text (T) or image (I) clips; "" shows all.
+	kind store.Kind
 
 	menu    []menuEntry // the actions menu (tab), nil when closed
 	menuSel int
@@ -282,6 +289,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus("not deleted", false)
 			return m, nil
 		}
+		// C waits for a span: 1-4 or a, anything else cancels.
+		if m.confirmClear {
+			if key.Matches(msg, keyForce) {
+				return m, tea.Quit
+			}
+			m.confirmClear = false
+			m.status = ""
+			if span, ok := clearSpanFor(msg.String()); ok {
+				return m.clearSpan(span)
+			}
+			m.setStatus("not cleared", false)
+			return m, nil
+		}
 		m.status = ""
 		if m.menu != nil {
 			return m.updateMenu(msg)
@@ -324,6 +344,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.togglePin()
 		case key.Matches(msg, keyDel):
 			return m.askDelete(), nil
+		case key.Matches(msg, keyText):
+			return m.toggleKind(store.KindText)
+		case key.Matches(msg, keyImage):
+			return m.toggleKind(store.KindImage)
+		case key.Matches(msg, keyClear):
+			return m.askClear(), nil
 		}
 		if a, ok := m.actionFor(msg.String()); ok {
 			return m.runAction(a)
@@ -453,14 +479,15 @@ func (m Model) togglePin() (tea.Model, tea.Cmd) {
 		m.setStatus("reload: "+err.Error(), true)
 		return m, nil
 	}
-	cmd := m.list.SetItems(toItems(clips))
+	items := m.kindItems(clips)
+	cmd := m.list.SetItems(items)
 	// Pinning doesn't reorder (the list is newest first), but follow the
 	// clip by id anyway in case the list changed underneath. Filtered,
 	// SetItems re-runs the filter asynchronously and rank order doesn't
 	// depend on pins, so the cursor index already points at it.
 	if m.list.FilterState() == list.Unfiltered {
-		for i, c2 := range clips {
-			if c2.ID == c.ID {
+		for i, it := range items {
+			if it.(clipItem).clip.ID == c.ID {
 				m.list.Select(i)
 				break
 			}
@@ -513,6 +540,101 @@ func (m Model) deleteSelected() (tea.Model, tea.Cmd) {
 	cmd := m.list.SetItems(keep)
 	m.setStatus("deleted", false)
 	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+// kindItems is clips as list items, narrowed to the T/I kind filter.
+func (m Model) kindItems(clips []store.Clip) []list.Item {
+	if m.kind != "" {
+		kept := clips[:0:0]
+		for _, c := range clips {
+			if c.Kind == m.kind {
+				kept = append(kept, c)
+			}
+		}
+		clips = kept
+	}
+	return toItems(clips)
+}
+
+// reload re-reads the store into the list (kind filter applied) with the
+// cursor back at the top.
+func (m Model) reload() (Model, tea.Cmd) {
+	clips, err := m.st.List()
+	if err != nil {
+		m.setStatus("reload: "+err.Error(), true)
+		return m, nil
+	}
+	cmd := m.list.SetItems(m.kindItems(clips))
+	m.list.Select(0)
+	m.offset = 0
+	return m, tea.Batch(cmd, m.afterListChange())
+}
+
+// toggleKind shows only k clips (T text, I images); the same key again
+// shows everything.
+func (m Model) toggleKind(k store.Kind) (tea.Model, tea.Cmd) {
+	if m.kind == k {
+		m.kind = ""
+	} else {
+		m.kind = k
+	}
+	m, cmd := m.reload()
+	if m.status == "" {
+		m.setStatus("showing "+kindLabel(m.kind), false)
+	}
+	return m, cmd
+}
+
+func kindLabel(k store.Kind) string {
+	switch k {
+	case store.KindText:
+		return "text clips"
+	case store.KindImage:
+		return "images"
+	}
+	return "all clips"
+}
+
+// askClear asks how far back to clear; the next key answers (clearSpanFor).
+func (m Model) askClear() Model {
+	m.menu = nil
+	m.confirmClear = true
+	var b strings.Builder
+	b.WriteString("clear clips copied in the last:")
+	for i, span := range clipops.ClearSpans {
+		fmt.Fprintf(&b, "  %d %s", i+1, span)
+	}
+	b.WriteString("  (pinned stay; other key cancels)")
+	m.setStatus(b.String(), true)
+	return m
+}
+
+// clearSpanFor maps the key pressed at the clear prompt to a span:
+// 1..n for clipops.ClearSpans in order.
+func clearSpanFor(k string) (string, bool) {
+	for i, span := range clipops.ClearSpans {
+		if k == fmt.Sprint(i+1) {
+			return span, true
+		}
+	}
+	return "", false
+}
+
+func (m Model) clearSpan(span string) (tea.Model, tea.Cmd) {
+	since, err := clipops.ClearCutoff(span, time.Now())
+	if err != nil {
+		m.setStatus(err.Error(), true)
+		return m, nil
+	}
+	n, err := clipops.ClearSince(m.st, since)
+	if err != nil {
+		m.setStatus("clear: "+err.Error(), true)
+		return m, nil
+	}
+	m, cmd := m.reload()
+	what := "the last " + span
+	m.setStatus(fmt.Sprintf("cleared %d clip%s (%s)", n, map[bool]string{true: "", false: "s"}[n == 1], what), false)
+	return m, cmd
 }
 
 func (m Model) actionFor(k string) (config.Action, bool) {
@@ -692,6 +814,12 @@ func (m Model) listStatus(n int) string {
 	if n == 1 {
 		noun = "clip"
 	}
+	if m.kind != "" {
+		noun = kindLabel(m.kind)
+		if n == 1 {
+			noun = strings.TrimSuffix(noun, "s")
+		}
+	}
 	line := fmt.Sprintf("  %d %s", n, noun)
 	if m.list.FilterState() == list.FilterApplied {
 		line = fmt.Sprintf("  “%s” %d of %d", m.list.FilterValue(), n, len(m.list.Items()))
@@ -713,7 +841,7 @@ func (m Model) footerView() string {
 	if m.menu != nil {
 		return helpStyle.Render(truncateWidth(menuHint(), m.width))
 	}
-	hints := "↵ paste  l actions  y copy  / find  p view  P pin  d del  q quit"
+	hints := "↵ paste  l actions  y copy  / find  p view  P pin  d del  T/I text/img  C clear  q quit"
 	for _, a := range m.actions {
 		if a.Key != "" { // menu-only actions are in the actions menu
 			hints += fmt.Sprintf("  %s %s", a.Key, clipops.ActionName(a))
