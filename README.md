@@ -334,6 +334,11 @@ quit = true          # close cliptui afterwards (default: stay open)
 - `{{text}}` is the clip's text and `{{file}}` the image's PNG path. Both
   are substituted already single-quoted, so clip content can't inject
   shell syntax. Write them bare: `open {{text}}`, not `open '{{text}}'`.
+- The clip also comes in on **stdin** (its text; empty for images), and
+  as `$CLIPTUI_ID`, `$CLIPTUI_KIND` (`text` or `image`) and `$CLIPTUI_FILE`.
+  Read secrets from stdin (`secret=$(cat)`): an expanded `{{text}}` is
+  part of the command line, which `ps` shows while it runs.
+  `cliptui delete "$CLIPTUI_ID"` removes the clip from history.
 - Commands run through `sh -c`, non-interactively with output captured.
   Don't bind interactive programs like editors.
 - `output` decides what happens to stdout. `"status"` (the default) shows

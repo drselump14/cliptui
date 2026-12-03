@@ -74,7 +74,22 @@ func ActionCmd(a config.Action, c store.Clip, rule string) (*exec.Cmd, error) {
 	if why := Applies(a, c, rule); why != "" {
 		return nil, errors.New(why)
 	}
-	return exec.Command("sh", "-c", ExpandAction(a.Cmd, c)), nil
+	return ClipCmd(a.Cmd, c), nil
+}
+
+// ClipCmd is a user command run on c, through sh -c with {{text}} and
+// {{file}} expanded. The clip also arrives on stdin and in the
+// environment: unlike the expanded {{text}}, neither shows up in ps, and
+// stdin has no size limit. Secrets belong there.
+func ClipCmd(line string, c store.Clip) *exec.Cmd {
+	cmd := exec.Command("sh", "-c", ExpandAction(line, c))
+	cmd.Stdin = strings.NewReader(c.Text)
+	cmd.Env = append(os.Environ(),
+		"CLIPTUI_ID="+c.ID,
+		"CLIPTUI_KIND="+string(c.Kind),
+		"CLIPTUI_FILE="+c.ImagePath,
+	)
+	return cmd
 }
 
 func ActionName(a config.Action) string {

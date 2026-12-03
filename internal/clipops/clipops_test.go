@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"testing"
 
+	"cliptui/internal/config"
 	"cliptui/internal/store"
 )
 
@@ -38,5 +39,21 @@ func TestExpandActionFile(t *testing.T) {
 	}
 	if string(out) != c.ImagePath {
 		t.Errorf("got %q", out)
+	}
+}
+
+// The clip reaches an action on stdin and as CLIPTUI_* variables too.
+func TestActionCmdStdinAndEnv(t *testing.T) {
+	c := store.Clip{ID: "abc123", Kind: store.KindText, Text: "s3cret 'x'\nline2"}
+	cmd, err := ActionCmd(config.Action{Cmd: `cat; printf '|%s|%s' "$CLIPTUI_ID" "$CLIPTUI_KIND"`}, c, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := c.Text + "|abc123|text"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
 	}
 }
