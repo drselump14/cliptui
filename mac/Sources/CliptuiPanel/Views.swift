@@ -1,16 +1,16 @@
 import SwiftUI
 
-// Colors follow the TUI (and notif-tui): green selection bar, muted gray
-// secondary text, blue text marker, yellow image marker and pin.
+// Colors: a yellow accent (selection bar, search outline, matches), muted
+// gray secondary text, blue text marker, yellow image marker and pin.
 extension Color {
-    static let barGreen = Color(red: 0xB3 / 255, green: 0xCB / 255, blue: 0x74 / 255)
+    static let accent = Color(red: 0xEB / 255, green: 0xCB / 255, blue: 0x6B / 255)
     static let barText = Color(red: 0x39 / 255, green: 0x39 / 255, blue: 0x39 / 255)
     static let textKind = Color(red: 0x7A / 255, green: 0xA2 / 255, blue: 0xF7 / 255)
     static let imageKind = Color(red: 0xFF / 255, green: 0xD0 / 255, blue: 0x80 / 255)
-    // Two-line rows (design C2): dark text and olive secondary text on the
-    // green bar, gray icons and meta elsewhere.
+    // Two-line rows (design C2): dark text and brown secondary text on the
+    // yellow bar, gray icons and meta elsewhere.
     static let onBar = Color(red: 0x2A / 255, green: 0x2A / 255, blue: 0x2A / 255)
-    static let onBarDim = Color(red: 0x3A / 255, green: 0x44 / 255, blue: 0x22 / 255)
+    static let onBarDim = Color(red: 0x5A / 255, green: 0x48 / 255, blue: 0x1E / 255)
     static let iconGray = Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xA6 / 255)
     static let metaGray = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let keyGlyph = Color(red: 0xEC / 255, green: 0xEC / 255, blue: 0xEC / 255)
@@ -54,7 +54,7 @@ struct PanelView: View {
         .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(model.searching ? Color.barGreen.opacity(0.8) : Color.white.opacity(0.1),
+                .strokeBorder(model.searching ? Color.accent.opacity(0.8) : Color.white.opacity(0.1),
                               lineWidth: model.searching ? 1.5 : 1)
         )
     }
@@ -64,7 +64,7 @@ struct PanelView: View {
         var out = AttributedString(model.query)
         if model.searching {
             var bar = AttributedString("▏")
-            bar.foregroundColor = .barGreen
+            bar.foregroundColor = .accent
             out += bar
         }
         if model.query.isEmpty {
@@ -98,7 +98,7 @@ struct PanelView: View {
     private var footer: some View {
         Group {
             if let s = model.status {
-                Text(s).foregroundStyle(model.statusIsError ? Color.red : Color.barGreen)
+                Text(s).foregroundStyle(model.statusIsError ? Color.red : Color.accent)
             } else if model.menu != nil {
                 hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
             } else if model.searching {
@@ -167,7 +167,7 @@ struct Row: View {
             .opacity(doomed ? 0.55 : 1)
             .overlay { if doomed { confirm } }
             .frame(height: m.clipRow)
-            .background(selected ? (doomed ? Color.danger : Color.barGreen) : Color.clear,
+            .background(selected ? (doomed ? Color.danger : Color.accent) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10))
             .clipShape(RoundedRectangle(cornerRadius: 10))
     }
@@ -247,7 +247,7 @@ struct Row: View {
             guard !run.isEmpty else { return }
             var a = AttributedString(run)
             if runHit {
-                if selected { a.underlineStyle = .single } else { a.foregroundColor = .barGreen }
+                if selected { a.underlineStyle = .single } else { a.foregroundColor = .accent }
                 a.inlinePresentationIntent = .stronglyEmphasized
             }
             out += a
@@ -276,9 +276,10 @@ struct Row: View {
                 if clip.pinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: m.tiny - 1))
-                        .foregroundStyle(Color.imageKind)
+                        // On the yellow bar a yellow pin would vanish.
+                        .foregroundStyle(selected && !doomed ? Color.onBar : Color.imageKind)
                         .padding(2)
-                        .background(Circle().fill(selected ? (doomed ? Color.danger : Color.barGreen) : Color(white: 0.12)))
+                        .background(Circle().fill(selected ? (doomed ? Color.danger : Color.accent) : Color(white: 0.12)))
                         .offset(x: 6, y: -6)
                 }
             }
@@ -387,7 +388,7 @@ struct MenuView: View {
                 .frame(height: model.metrics.row)
                 .foregroundStyle(selected ? Color.barText : Color.primary)
                 .fontWeight(selected ? .semibold : .regular)
-                .background(selected ? Color.barGreen : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                .background(selected ? Color.accent : Color.clear, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
