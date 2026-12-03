@@ -97,15 +97,13 @@ struct PanelView: View {
 
     private var footer: some View {
         Group {
-            if model.confirmingDelete != nil {
-                confirmBar
-            } else if let s = model.status {
+            if let s = model.status {
                 Text(s).foregroundStyle(model.statusIsError ? Color.red : Color.barGreen)
             } else if model.menu != nil {
                 hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
             } else if model.searching {
                 hintRows([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
-                          ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "image/pinned/url")])
+                          ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "kind")])
             } else {
                 hints
             }
@@ -116,64 +114,44 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, minHeight: model.metrics.footer, maxHeight: model.metrics.footer, alignment: .leading)
     }
 
-    /// Asking before a delete: the row itself is red, so no need to quote it.
-    private var confirmBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "trash")
-                .foregroundStyle(Color.danger)
-            Text("Delete this clip?")
-                .foregroundStyle(Color.keyGlyph)
-            Spacer(minLength: 8)
-            keycap("y")
-            Text("delete").foregroundStyle(Color.metaGray)
-            keycap("esc").padding(.leading, 6)
-            Text("keep").foregroundStyle(Color.metaGray)
-        }
-    }
-
-    private func keycap(_ k: String) -> some View {
-        Text(k)
-            .font(.system(size: model.metrics.meta, weight: .medium).monospaced())
-            .foregroundStyle(Color.keyGlyph)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-    }
-
     private var hints: some View {
-        var pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
+        let pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
                      ("p", "preview"), ("P", "pin"), ("d", "del"), ("esc", "close")]
-        for a in model.actions where !a.key.isEmpty { pairs.append((a.key, a.label)) }
         return hintRows(pairs)
     }
 
-    /// Key glyphs bright, what they do gray.
-    /// Hints on up to two lines: split where the first holds about half
-    /// the text, so both lines read evenly.
+    /// Hints as a grid of keycaps: two rows, columns lined up and spread
+    /// across the footer.
     private func hintRows(_ pairs: [(String, String)]) -> some View {
-        let lengths = pairs.map { $0.0.count + $0.1.count + 4 }
-        let total = lengths.reduce(0, +)
-        var split = pairs.count
-        if total > 40 {
-            var run = 0
-            for (i, n) in lengths.enumerated() {
-                run += n
-                if run * 2 >= total { split = i + 1; break }
+        let perRow = pairs.count > 5 ? (pairs.count + 1) / 2 : pairs.count
+        let rows = stride(from: 0, to: pairs.count, by: perRow).map { Array(pairs[$0..<min($0 + perRow, pairs.count)]) }
+        return Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 4) {
+            ForEach(rows.indices, id: \.self) { r in
+                GridRow {
+                    ForEach(0..<perRow, id: \.self) { c in
+                        if c < rows[r].count {
+                            hint(rows[r][c].0, rows[r][c].1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
+                }
             }
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            hintText(Array(pairs[..<split]))
-            if split < pairs.count { hintText(Array(pairs[split...])) }
         }
     }
 
-    private func hintText(_ pairs: [(String, String)]) -> Text {
-        var t = Text("")
-        for (i, (k, what)) in pairs.enumerated() {
-            t = t + Text((i == 0 ? "" : "   ") + k).foregroundColor(.keyGlyph).fontWeight(.medium)
-                + Text(" " + what).foregroundColor(.metaGray)
+    private func hint(_ key: String, _ what: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: model.metrics.small - 1, weight: .medium).monospaced())
+                .foregroundStyle(Color.keyGlyph)
+                .padding(.horizontal, 4)
+                .frame(minWidth: model.metrics.small + 4)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+            Text(what).foregroundStyle(Color.metaGray)
         }
-        return t
+        .lineLimit(1)
     }
 }
 
@@ -184,7 +162,19 @@ struct Row: View {
 
     var body: some View {
         let m = model.metrics
-        HStack(spacing: 10) {
+        content
+            .blur(radius: doomed ? 5 : 0)
+            .opacity(doomed ? 0.55 : 1)
+            .overlay { if doomed { confirm } }
+            .frame(height: m.clipRow)
+            .background(selected ? (doomed ? Color.danger : Color.barGreen) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var content: some View {
+        let m = model.metrics
+        return HStack(spacing: 10) {
             tile
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -207,11 +197,37 @@ struct Row: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 12)
-        .frame(height: m.clipRow)
+        .frame(maxHeight: .infinity)
         .foregroundStyle(selected ? (doomed ? Color.white : Color.onBar) : Color.primary)
         .fontWeight(selected ? .semibold : .regular)
-        .background(selected ? (doomed ? Color.danger : Color.barGreen) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Asking before a delete, over the row it would delete.
+    private var confirm: some View {
+        let m = model.metrics
+        return HStack(spacing: 8) {
+            Image(systemName: "trash.fill")
+            Text("Delete this clip?").fontWeight(.semibold)
+            Spacer(minLength: 8)
+            keycap("y")
+            Text("delete").foregroundStyle(Color.white.opacity(0.8))
+            keycap("esc").padding(.leading, 6)
+            Text("keep").foregroundStyle(Color.white.opacity(0.8))
+        }
+        .font(.system(size: m.small + 1))
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.18))
+    }
+
+    private func keycap(_ k: String) -> some View {
+        Text(k)
+            .font(.system(size: model.metrics.small, weight: .semibold).monospaced())
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 4))
     }
 
     /// Waiting on a delete confirmation for this row.
