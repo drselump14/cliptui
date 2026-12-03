@@ -169,22 +169,28 @@ entry with it. It reads these at startup, so restart it after a change.
 
 ## Secure copy
 
-`cliptui secure-copy` copies the front app's selection without it entering
-history: it presses ⌘C for you, then marks what was copied as concealed
-(`org.nspasteboard.ConcealedType`), the same mark password managers use.
-cliptui skips it, and so do other clipboard managers and sync tools that
-honor the convention. Paste it as usual.
-
-Bind it to a global hotkey with whatever you use for hotkeys, e.g.:
+`cliptui secure-copy` copies without the copy entering history. What it
+copies is marked as concealed (`org.nspasteboard.ConcealedType`), the same
+mark password managers use: cliptui skips it, and so do other clipboard
+managers and sync tools that honor the convention. Paste it as usual.
 
 ```sh
-cliptui secure-copy              # copy, never recorded
-cliptui secure-copy -clear 30s   # and empty the clipboard 30s later,
-                                 # unless you've copied something else
+cliptui secure-copy                  # the front app's selection (presses ⌘C):
+                                     # bind this to a global hotkey
+echo "$TOKEN" | cliptui secure-copy  # what's piped in, like pbcopy
+op read op://vault/item/password | cliptui secure-copy -   # wait for a slow command
+cliptui secure-copy -clear 30s       # either way, empty the clipboard 30s later
+                                     # unless you've copied something else
 ```
 
-- The app that runs it (Hammerspoon, skhd, your terminal) needs
-  Accessibility access to press ⌘C: System Settings > Privacy & Security >
+Piped input loses one trailing newline (`echo` adds one; a password
+pasted with it would submit the form). A pipe that stays silent for
+200ms counts as no input, because hotkey tools such as Hammerspoon's
+`hs.task` open a stdin pipe they never write to; `-` waits for it
+however long it takes.
+
+- To press ⌘C, the app that runs it (Hammerspoon, skhd, your terminal) needs
+  Accessibility access: System Settings > Privacy & Security >
   Accessibility. Without it the command says so and copies nothing.
 - It presses the key at the C position of a US layout, so it may not be
   ⌘C on layouts that move C (Dvorak, Colemak).

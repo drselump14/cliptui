@@ -7,9 +7,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -36,9 +39,9 @@ const usage = `usage:
   cliptui serve    watch the clipboard and record history (run by launchd)
   cliptui import-alfred [-limit N] [-no-mirror]
                    copy Alfred's clipboard history (text and images) into cliptui
-  cliptui secure-copy [-clear DURATION] [-wait DURATION]
-                   copy the front app's selection (⌘C) without it entering
-                   history; bind it to a global hotkey
+  cliptui secure-copy [-clear DURATION] [-wait DURATION] [-]
+                   copy without it entering history: piped input, or else
+                   the front app's selection (presses ⌘C; bind to a hotkey)
 
 used by the macOS panel (mac/):
   cliptui list | pin ID | delete ID | config | preview ID | run-action KEY|#N ID`
@@ -241,20 +244,43 @@ func importAlfred(args []string) int {
 	return 0
 }
 
-// secureCopy copies the front app's selection marked as concealed, so
-// neither cliptui nor other clipboard managers keep it. With -clear it
-// leaves a detached process behind that empties the clipboard later,
-// unless something else was copied meanwhile.
+// secureCopy copies, marked as concealed so neither cliptui nor other
+// clipboard managers keep it: text piped in, or else the front app's
+// selection (it presses ⌘C). With -clear it leaves a detached process
+// behind that empties the clipboard later, unless something else was
+// copied meanwhile.
 func secureCopy(args []string) int {
 	fs := flag.NewFlagSet("secure-copy", flag.ExitOnError)
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `usage: cliptui secure-copy [-clear DURATION] [-wait DURATION] [-]
+  cmd | cliptui secure-copy     copy cmd's output (one trailing newline dropped)
+  cliptui secure-copy           copy the front app's selection (presses ⌘C)
+  cmd | cliptui secure-copy -   wait for cmd however long it takes
+`)
+		fs.PrintDefaults()
+	}
 	clearIn := fs.Duration("clear", 0, "empty the clipboard after this long, if it still holds the secret (e.g. 30s; 0 = never)")
 	wait := fs.Duration("wait", time.Second, "how long to wait for the front app to copy")
 	fs.Parse(args)
+	forceStdin := fs.Arg(0) == "-"
+	if fs.NArg() > 1 || (fs.NArg() == 1 && !forceStdin) {
+		fs.Usage()
+		return 2
+	}
 
-	n, err := securecopy.Copy(securecopy.Options{
-		PauseFile: securecopy.PauseFile(paths.DataDir()),
-		Wait:      *wait,
-	})
+	pause := securecopy.PauseFile(paths.DataDir())
+	var n int
+	text, piped, err := pipedInput(forceStdin)
+	switch {
+	case err != nil:
+		err = fmt.Errorf("read stdin: %w", err)
+	case piped && len(text) == 0:
+		err = errors.New("nothing on stdin")
+	case piped:
+		n, err = securecopy.CopyText(pause, text)
+	default:
+		n, err = securecopy.Copy(securecopy.Options{PauseFile: pause, Wait: *wait})
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cliptui secure-copy:", err)
 		return 1
@@ -272,6 +298,57 @@ func secureCopy(args []string) int {
 		}
 	}
 	return 0
+}
+
+// pipedGrace is how long a piped stdin may stay silent before it's taken
+// for a hotkey tool's idle pipe (Hammerspoon's hs.task opens one and never
+// writes to it) rather than input.
+const pipedGrace = 200 * time.Millisecond
+
+// pipedInput reads stdin when it's a pipe or a file, minus one trailing
+// newline. piped is false for a terminal, /dev/null, or a pipe that stays
+// silent past pipedGrace, unless force says to wait for it.
+func pipedInput(force bool) (text []byte, piped bool, err error) {
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return nil, false, nil
+	}
+	if !force && fi.Mode()&(os.ModeNamedPipe) == 0 && !fi.Mode().IsRegular() {
+		return nil, false, nil // a terminal or /dev/null: copy the selection
+	}
+	type result struct {
+		b   []byte
+		err error
+	}
+	first := make(chan result, 1)
+	go func() {
+		buf := make([]byte, 64<<10)
+		n, err := os.Stdin.Read(buf)
+		first <- result{buf[:n], err}
+	}()
+	var r result
+	if force {
+		r = <-first
+	} else {
+		select {
+		case r = <-first:
+		case <-time.After(pipedGrace):
+			return nil, false, nil
+		}
+	}
+	text = r.b
+	if r.err == nil {
+		rest, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return nil, true, err
+		}
+		text = append(text, rest...)
+	} else if r.err != io.EOF {
+		return nil, true, r.err
+	}
+	text = bytes.TrimSuffix(text, []byte("\n"))
+	text = bytes.TrimSuffix(text, []byte("\r"))
+	return text, true, nil
 }
 
 // clearAfter is secure-copy's detached helper: _clear-after COUNT DURATION.

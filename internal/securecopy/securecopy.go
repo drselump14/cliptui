@@ -1,7 +1,8 @@
-// Package securecopy copies the current selection without it entering
-// cliptui's history: it pauses the daemon, sends ⌘C to the front app, and
-// marks what was copied as concealed (org.nspasteboard.ConcealedType), so
-// cliptui and other clipboard managers that honor the convention skip it.
+// Package securecopy copies without the copy entering cliptui's history:
+// either the front app's selection (it pauses the daemon, sends ⌘C, and
+// marks what was copied) or given text, in both cases marked as concealed
+// (org.nspasteboard.ConcealedType), so cliptui and other clipboard
+// managers that honor the convention skip it.
 package securecopy
 
 import (
@@ -96,6 +97,24 @@ func Copy(o Options) (int, error) {
 	// The marker now keeps it out; the pause only has to outlast a daemon
 	// poll that may have read the unmarked copy a moment ago.
 	if err := Pause(o.PauseFile, 1500*time.Millisecond); err != nil {
+		return n, fmt.Errorf("pause daemon: %w", err)
+	}
+	return n, nil
+}
+
+// CopyText puts text on the clipboard marked as concealed, keeping the
+// daemon off it meanwhile, and returns the change count for ClearIf.
+func CopyText(pauseFile string, text []byte) (int, error) {
+	if err := Pause(pauseFile, 2*time.Second); err != nil {
+		return 0, fmt.Errorf("pause daemon: %w", err)
+	}
+	n, err := writeConcealed(text)
+	if err != nil {
+		_ = Pause(pauseFile, 0)
+		return 0, err
+	}
+	// The write carries the marker, so a short pause is plenty.
+	if err := Pause(pauseFile, time.Second); err != nil {
 		return n, fmt.Errorf("pause daemon: %w", err)
 	}
 	return n, nil

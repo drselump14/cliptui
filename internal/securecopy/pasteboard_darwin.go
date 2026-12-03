@@ -54,6 +54,7 @@ var (
 	sel_data                 = objc.RegisterName("data")
 	sel_stringWithUTF8String = objc.RegisterName("stringWithUTF8String:")
 	sel_arrayWithObjects     = objc.RegisterName("arrayWithObjects:count:")
+	sel_dataWithBytesLength  = objc.RegisterName("dataWithBytes:length:")
 )
 
 var (
@@ -159,6 +160,27 @@ func conceal() (int, error) {
 	}
 	arr := objc.ID(class_NSArray).Send(sel_arrayWithObjects, unsafe.SliceData(copies), len(copies))
 	runtime.KeepAlive(copies)
+	pb.Send(sel_clearContents)
+	if !objc.Send[bool](pb, sel_writeObjects, arr) {
+		return 0, errors.New("the clipboard refused the write")
+	}
+	return int(pb.Send(sel_changeCount)), nil
+}
+
+// writeConcealed puts text on the clipboard with the concealed marker, in
+// one write; it returns the new change count.
+func writeConcealed(text []byte) (int, error) {
+	defer pool()()
+	item := objc.ID(class_NSPasteboardItem).Send(sel_alloc).Send(sel_init)
+	defer item.Send(sel_release)
+	data := objc.ID(class_NSData).Send(sel_dataWithBytesLength, unsafe.SliceData(text), len(text))
+	runtime.KeepAlive(text)
+	item.Send(sel_setDataForType, data, nsString("public.utf8-plain-text"))
+	item.Send(sel_setDataForType, objc.ID(class_NSData).Send(sel_data), nsString(ConcealedType))
+	objs := []objc.ID{item}
+	arr := objc.ID(class_NSArray).Send(sel_arrayWithObjects, unsafe.SliceData(objs), len(objs))
+	runtime.KeepAlive(objs)
+	pb := pasteboard()
 	pb.Send(sel_clearContents)
 	if !objc.Send[bool](pb, sel_writeObjects, arr) {
 		return 0, errors.New("the clipboard refused the write")
