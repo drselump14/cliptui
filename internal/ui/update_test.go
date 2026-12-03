@@ -226,6 +226,9 @@ func TestKindFilterAndClear(t *testing.T) {
 	}
 
 	m = drive(t, m, keyMsg("C"))
+	if f := m.footerView(); !strings.Contains(f, "Clear last") || !strings.Contains(f, "15m") || strings.Contains(f, "all") {
+		t.Errorf("clear prompt footer %q", f)
+	}
 	m = drive(t, m, keyMsg("x")) // cancels
 	if clips, _ := st.List(); len(clips) != 3 {
 		t.Fatalf("a cancelled clear deleted clips: %d left", len(clips))

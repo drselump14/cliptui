@@ -289,7 +289,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus("not deleted", false)
 			return m, nil
 		}
-		// C waits for a span: 1-4 or a, anything else cancels.
+		// C waits for a span key (1..n, clearSpanFor); anything else cancels.
 		if m.confirmClear {
 			if key.Matches(msg, keyForce) {
 				return m, tea.Quit
@@ -596,17 +596,28 @@ func kindLabel(k store.Kind) string {
 }
 
 // askClear asks how far back to clear; the next key answers (clearSpanFor).
+// The footer shows the prompt while confirmClear is set (clearPromptView).
 func (m Model) askClear() Model {
 	m.menu = nil
 	m.confirmClear = true
-	var b strings.Builder
-	b.WriteString("clear clips copied in the last:")
-	for i, span := range clipops.ClearSpans {
-		fmt.Fprintf(&b, "  %d %s", i+1, span)
-	}
-	b.WriteString("  (pinned stay; other key cancels)")
-	m.setStatus(b.String(), true)
+	m.status = ""
 	return m
+}
+
+var (
+	dangerStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#E55B55")).Bold(true)
+	dangerKeyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#9E3B37")).Bold(true).Padding(0, 1)
+)
+
+// clearPromptView is the footer while C waits for a span: keycaps in the
+// danger color, like the panel's clear prompt.
+func (m Model) clearPromptView() string {
+	parts := []string{dangerStyle.Render("Clear last")}
+	for i, span := range clipops.ClearSpans {
+		parts = append(parts, dangerKeyStyle.Render(fmt.Sprint(i+1))+" "+span)
+	}
+	parts = append(parts, helpStyle.Render("· pinned stay · other key cancels"))
+	return lipgloss.NewStyle().MaxWidth(m.width).Render(strings.Join(parts, "  "))
 }
 
 // clearSpanFor maps the key pressed at the clear prompt to a span:
@@ -831,6 +842,9 @@ func (m Model) listStatus(n int) string {
 }
 
 func (m Model) footerView() string {
+	if m.confirmClear {
+		return m.clearPromptView()
+	}
 	if m.status != "" {
 		st := statusStyle
 		if m.statusErr {
