@@ -425,10 +425,12 @@ enum MenuEntry {
         case .delete: return "Delete"
         case .pin(let pinned): return pinned ? "Unpin" : "Pin"
         case .user(_, let a):
+            // Capitalized to match the built-ins ("Copy", "Pin").
+            let name = a.label.prefix(1).uppercased() + a.label.dropFirst()
             switch a.output {
-            case "paste": return "\(a.label)  → paste"
-            case "copy": return "\(a.label)  → copy"
-            default: return a.label
+            case "paste": return "\(name)  → paste"
+            case "copy": return "\(name)  → copy"
+            default: return name
             }
         }
     }

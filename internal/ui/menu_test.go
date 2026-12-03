@@ -66,7 +66,7 @@ func TestActionsMenu(t *testing.T) {
 	m = selectText(t, m, "https://example.com/x")
 	m = drive(t, m, keyMsg("l"))
 	got := strings.Join(menuTitles(m), ",")
-	want := "Paste,Copy,Open in browser,only urls,shout  → copy,Toggle preview,Pin,Delete"
+	want := "Paste,Copy,Open in browser,Only urls,Shout  → copy,Toggle preview,Pin,Delete"
 	if got != want {
 		t.Fatalf("url clip menu:\n got %s\nwant %s", got, want)
 	}

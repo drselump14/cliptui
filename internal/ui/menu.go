@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"os/exec"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -47,7 +49,7 @@ func (m Model) openMenu() Model {
 			continue
 		}
 		a := a
-		title := clipops.ActionName(a)
+		title := capitalize(clipops.ActionName(a))
 		switch a.Output {
 		case "paste":
 			title += "  → paste"
@@ -155,4 +157,14 @@ func (m Model) menuView() string {
 // menuHint is the footer while the menu is open.
 func menuHint() string {
 	return "l/↵ run  j/k move  h/esc back"
+}
+
+// capitalize upper-cases the first letter of a user action's name, so it
+// matches the built-in entries ("Copy", "Pin") in the menu.
+func capitalize(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }
