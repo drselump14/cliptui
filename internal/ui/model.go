@@ -328,6 +328,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a, ok := m.actionFor(msg.String()); ok {
 			return m.runAction(a)
 		}
+		// o opens a URL clip (a user action on o, above, wins).
+		if msg.String() == "o" {
+			if it, ok := m.list.SelectedItem().(clipItem); ok && it.rule.Name == "url" {
+				return m.openURL(it.clip)
+			}
+		}
 	}
 	return m.updateList(msg)
 }

@@ -139,3 +139,48 @@ func TestPreviewCmd(t *testing.T) {
 		t.Fatalf("preview:\n%s", v)
 	}
 }
+
+// o opens a URL clip (a command, not run here: it would open a browser);
+// on other clips it does nothing, and a user action on o takes over.
+func TestOpenURLKey(t *testing.T) {
+	m, _ := newTestModel(t, config.Config{}, "https://example.com/x", "plain words")
+
+	m = selectText(t, m, "https://example.com/x")
+	if _, cmd := m.Update(keyMsg("o")); cmd == nil {
+		t.Error("o on a URL clip: no open command")
+	}
+	m = drive(t, m, keyMsg("l"))
+	var key string
+	for _, e := range m.menu {
+		if e.title == "Open in browser" {
+			key = e.key
+		}
+	}
+	if key != "o" {
+		t.Errorf("menu Open in browser key = %q, want o", key)
+	}
+	m = drive(t, m, keyMsg("h"))
+
+	m = selectText(t, m, "plain words")
+	before, _ := m.selected()
+	if _, cmd := m.Update(keyMsg("o")); cmd != nil {
+		if msg := cmd(); msg != nil {
+			if _, isOpen := msg.(actionDoneMsg); isOpen {
+				t.Error("o on plain text ran an open")
+			}
+		}
+	}
+	if after, _ := m.selected(); after.ID != before.ID {
+		t.Error("o on plain text moved the cursor")
+	}
+
+	user, _ := newTestModel(t, config.Config{Actions: []config.Action{{Key: "o", Name: "mine", Cmd: "true"}}}, "https://example.com/y")
+	user = selectText(t, user, "https://example.com/y")
+	_, cmd := user.Update(keyMsg("o"))
+	if cmd == nil {
+		t.Fatal("user action on o didn't run")
+	}
+	if msg, ok := cmd().(actionDoneMsg); !ok || msg.name != "mine" {
+		t.Errorf("o ran %+v, want the user's action", msg)
+	}
+}

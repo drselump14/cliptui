@@ -34,14 +34,7 @@ func (m Model) openMenu() Model {
 		{"Copy", "y", func(m Model) (tea.Model, tea.Cmd) { return m.copyBack(false) }},
 	}
 	if it.rule.Name == "url" {
-		menu = append(menu, menuEntry{"Open in browser", "", func(m Model) (tea.Model, tea.Cmd) {
-			u, err := url.Parse(strings.TrimSpace(c.Text))
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-				m.setStatus("not a web URL", true)
-				return m, nil
-			}
-			return m.openWith("opened in browser", u.String())
-		}})
+		menu = append(menu, menuEntry{"Open in browser", "o", func(m Model) (tea.Model, tea.Cmd) { return m.openURL(c) }})
 	}
 	if c.Kind == store.KindImage {
 		menu = append(menu,
@@ -106,6 +99,17 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// openURL opens a URL clip with the default browser (or whatever handles
+// http links, such as a link router).
+func (m Model) openURL(c store.Clip) (tea.Model, tea.Cmd) {
+	u, err := url.Parse(strings.TrimSpace(c.Text))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		m.setStatus("not a web URL", true)
+		return m, nil
+	}
+	return m.openWith("opened in browser", u.String())
 }
 
 // openWith runs macOS `open` with args in the background and reports

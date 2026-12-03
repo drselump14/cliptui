@@ -220,6 +220,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         default:
             if let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {
                 run(i)
+            } else if ch == "o", m.current?.rule == "url" {
+                perform(.openURL) // a user action on o, above, wins
             }
         }
         return true

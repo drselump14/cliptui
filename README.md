@@ -237,6 +237,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `p` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
 | `P` | pin / unpin (pinned clips never expire; they keep their place in the list) |
 | `d` | delete, after asking: `y` or `d` confirms, any other key keeps the clip |
+| `o` | open a URL clip with your default browser (or whatever handles web links) |
 | `l` (or `tab`, `→`) | actions menu: in it `j`/`k` move, `l`/`enter` run, `h`/`esc` back |
 | `esc` | clear the filter if one is applied, otherwise quit |
 | `q`, `ctrl+c` | quit |
@@ -252,7 +253,7 @@ While typing a filter every key is filter text, so `p`, `P`, `d` and action
 keys don't fire.
 
 The **actions menu** (`l`) lists what you can do with the selected clip:
-paste, copy, open in browser (URLs), open or reveal in Finder (images),
+paste, copy, open in browser (URLs, `o`), open or reveal in Finder (images),
 every custom action that applies to it, preview, pin and delete. Each
 entry shows its list key on the right; pressing that key in the menu
 runs it too.

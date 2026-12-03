@@ -392,7 +392,8 @@ enum MenuEntry {
         case .pin: return "P"
         case .delete: return "d"
         case .user(_, let a): return a.key
-        case .openURL, .openFile, .reveal: return ""
+        case .openURL: return "o"
+        case .openFile, .reveal: return ""
         }
     }
 }
