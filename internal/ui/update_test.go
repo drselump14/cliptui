@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"cliptui/internal/config"
@@ -18,6 +19,8 @@ func keyMsg(s string) tea.KeyMsg {
 	switch s {
 	case "enter":
 		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "tab":
+		return tea.KeyMsg{Type: tea.KeyTab}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	}
@@ -81,7 +84,8 @@ func TestPinFilteredThenDelete(t *testing.T) {
 	}
 	m = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
 	// "p" and "d" while typing the filter are filter text, not commands.
-	for _, k := range []string{"/", "p", "w", "n", "d", "enter", "P", "esc"} {
+	// tab applies the filter without pasting (enter would paste and quit).
+	for _, k := range []string{"/", "p", "w", "n", "d", "tab", "P", "esc"} {
 		m = drive(t, m, keyMsg(k))
 	}
 	if c, ok := m.selected(); !ok || c.Text != "pwned thing" || !c.Pinned {
@@ -241,5 +245,36 @@ func TestKindFilterAndClear(t *testing.T) {
 	}
 	if !strings.Contains(m.status, "cleared 2 clips") {
 		t.Errorf("status %q", m.status)
+	}
+}
+
+// While typing a filter, down applies it and already moves to the next
+// match (the list alone would only apply it), so one more enter pastes.
+func TestFilterDownMovesCursor(t *testing.T) {
+	t.Setenv("CLIPTUI_ICLOUD_DIR", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"note one", "other", "note two"} {
+		if _, err := st.Upsert(store.KindText, s, "", store.HashText(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := New(context.Background(), st, config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	for _, k := range []string{"/", "n", "o", "t", "e"} {
+		m = drive(t, m, keyMsg(k))
+	}
+	first, _ := m.selected()
+	m = drive(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	if m.list.FilterState() != list.FilterApplied {
+		t.Fatalf("filter state %v, want applied", m.list.FilterState())
+	}
+	if c, ok := m.selected(); !ok || c.ID == first.ID || !strings.HasPrefix(c.Text, "note") {
+		t.Fatalf("selected %+v after down, want the other note (first was %q)", c, first.Text)
 	}
 }

@@ -270,7 +270,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key.Matches(msg, keyForce) {
 				return m, tea.Quit
 			}
-			return m.updateList(msg)
+			nm, cmd := m.updateList(msg)
+			m = nm.(Model)
+			// Enter pastes the highlighted match right away instead of
+			// only applying the filter (which needed a second enter).
+			// tab/up/down still just apply it, for the other commands.
+			if key.Matches(msg, keyPaste) && len(m.list.VisibleItems()) > 0 {
+				return m.copyBack(true)
+			}
+			// up/down apply the filter in the list itself without moving;
+			// move too, so the first press already reaches the next match.
+			if k := msg.String(); (k == "up" || k == "down") && m.list.FilterState() == list.FilterApplied {
+				nm, cmd2 := m.updateList(msg)
+				return nm, tea.Batch(cmd, cmd2)
+			}
+			return m, cmd
 		}
 		// A delete waiting for confirmation takes the next key: y or d
 		// deletes, anything else (but ctrl+c, which quits) keeps the clip.

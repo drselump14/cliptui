@@ -171,12 +171,17 @@ final class Model: ObservableObject {
         if id != nil { keepID = id }
         guard !refilterQueued else { return }
         refilterQueued = true
-        DispatchQueue.main.async {
-            self.refilterQueued = false
-            let id = self.keepID
-            self.keepID = nil
-            self.refilter(keeping: id)
-        }
+        DispatchQueue.main.async { self.flushFilter() }
+    }
+
+    /// Applies a refilter still queued by typing now, so a pick right
+    /// after the last keystroke takes a row of the current query.
+    func flushFilter() {
+        guard refilterQueued else { return }
+        refilterQueued = false
+        let id = keepID
+        keepID = nil
+        refilter(keeping: id)
     }
 
     // MARK: selection

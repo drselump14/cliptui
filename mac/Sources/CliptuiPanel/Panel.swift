@@ -131,8 +131,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     /// Two modes: normal (the list's keys) and insert (typing the filter).
-    /// i or / starts typing; esc or enter goes back to normal, keeping the
-    /// filter. In normal mode esc closes the panel.
+    /// i or / starts typing; esc goes back to normal, keeping the filter,
+    /// and enter pastes the highlighted match. In normal mode esc closes
+    /// the panel.
     private func handle(_ e: NSEvent) -> Bool {
         let m = model
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -166,7 +167,10 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         if m.searching {
             switch key {
-            case .esc, .enter, .keypadEnter: m.searching = false
+            case .esc: m.searching = false
+            // enter pastes the highlighted match straight away, like in
+            // normal mode, instead of only leaving search mode first.
+            case .enter, .keypadEnter: m.flushFilter(); m.searching = false; pick(paste: true)
             case .backspace: m.backspace()
             default:
                 if ctrl {
