@@ -36,7 +36,7 @@ func newKeymap(b map[string][]string) *keymap {
 				r := []rune(k)
 				km.seqs[string(r[0])+string(r[1])] = true
 				km.starts[string(r[0])] = true
-			case config.TypesText(k):
+			case config.TypesText(k), config.EditsText(k):
 			default:
 				if _, taken := km.insert[teaKey(k)]; !taken { // InsertCommands' order decides
 					km.insert[teaKey(k)] = cmd

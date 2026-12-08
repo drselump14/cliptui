@@ -278,3 +278,34 @@ func TestFilterDownMovesCursor(t *testing.T) {
 		t.Fatalf("selected %+v after down, want the other note (first was %q)", c, first.Text)
 	}
 }
+
+func TestFilterCtrlFOpensMenu(t *testing.T) {
+	t.Setenv("CLIPTUI_ICLOUD_DIR", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"note one", "other"} {
+		if _, err := st.Upsert(store.KindText, s, "", store.HashText(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := New(context.Background(), st, config.Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	for _, k := range []string{"/", "n", "o", "t", "e"} {
+		m = drive(t, m, keyMsg(k))
+	}
+	m = drive(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
+	if m.menu == nil {
+		t.Fatal("ctrl+f while typing a filter: menu not open")
+	}
+	if m.list.FilterState() != list.FilterApplied || m.list.FilterValue() != "note" {
+		t.Fatalf("filter %v %q, want applied \"note\"", m.list.FilterState(), m.list.FilterValue())
+	}
+	if c, _ := m.selected(); c.Text != "note one" {
+		t.Fatalf("menu is for %q, want the match", c.Text)
+	}
+}

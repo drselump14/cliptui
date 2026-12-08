@@ -228,7 +228,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         case "preview": m.preview.toggle()
         case "pin": m.togglePin()
         case "delete": m.askDelete()
-        case "menu": m.openMenu()
+        case "menu":
+            // From insert mode too: the menu acts on the highlighted match.
+            if m.searching { m.flushFilter(); m.searching = false }
+            m.openMenu()
         case "filter_text": m.toggleKind("text")
         case "filter_image": m.toggleKind("image")
         case "clear": m.askClear()

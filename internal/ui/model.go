@@ -383,6 +383,10 @@ func (m Model) updateFiltering(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.togglePreview()
 	case "normal":
 		return m.acceptFilter()
+	case "menu":
+		// The actions menu for the highlighted match, keeping the filter.
+		nm, cmd := m.acceptFilter()
+		return nm.(Model).openMenu(), cmd
 	case "paste":
 		// Pastes the highlighted match right away, instead of only
 		// applying the filter (which needed a second enter).

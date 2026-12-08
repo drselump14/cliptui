@@ -199,9 +199,9 @@ const example = `# cliptui settings. Actions are Alfred-style commands you run o
 # "j", "G", "ctrl+]", "alt+x", "enter", "esc", "tab", "space", "pgdown".
 # Commands and their defaults:
 #   down j down ctrl+n ctrl+j · up k up ctrl+p ctrl+k
-#   page_down ctrl+d ctrl+f pgdown · page_up ctrl+u ctrl+b pgup
+#   page_down ctrl+d pgdown · page_up ctrl+u ctrl+b pgup
 #   top g home · bottom G end · paste enter · copy y · preview v ctrl+v
-#   pin P · delete d · menu tab l right · search i / · open_url o
+#   pin P · delete d · menu tab l right ctrl+f · search i / · open_url o
 #   filter_text T · filter_image I · clear C · quit q esc ctrl+c
 #   normal esc ctrl+] kj   (leave the filter; "kj" = k then j, quickly)
 # While typing a filter only the keys that don't type text work (ctrl+…,

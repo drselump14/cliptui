@@ -161,7 +161,7 @@ struct PanelView: View {
     private var searchHints: [(String, String)] {
         let k = model.keys
         let pairs = [(k.insertLabel("normal"), "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
-                     (k.insertLabel("preview"), "preview"),
+                     (k.insertLabel("preview"), "preview"), (k.insertLabel("menu"), "actions"),
                      ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "kind")]
         return pairs.filter { !$0.0.isEmpty }
     }

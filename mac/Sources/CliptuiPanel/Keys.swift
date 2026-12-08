@@ -7,8 +7,9 @@ import AppKit
 /// two-character sequence like "kj" (normal only).
 struct Keymap {
     /// Commands that also work while typing a filter, through keys that
-    /// don't type text; earlier ones win a shared key (esc: normal, not quit).
-    static let insertCommands = ["normal", "paste", "down", "up", "page_down", "page_up", "preview", "quit"]
+    /// don't type text (nor left/right, which belong to the filter text);
+    /// earlier ones win a shared key (esc: normal, not quit).
+    static let insertCommands = ["normal", "paste", "down", "up", "page_down", "page_up", "preview", "menu", "quit"]
     /// Sequences' second key must follow the first within this (config.SequenceTimeout).
     static let sequenceTimeout: TimeInterval = 0.3
 
@@ -31,7 +32,7 @@ struct Keymap {
         for cmd in Self.insertCommands {
             for k in keys[cmd] ?? [] {
                 if cmd == "normal", Self.isSequence(k) { sequences.append(k); continue }
-                if let s = Self.parse(k), !Self.typesText(s) { insert.append((s, cmd)) }
+                if let s = Self.parse(k), !Self.typesText(s), s.base != "left", s.base != "right" { insert.append((s, cmd)) }
             }
         }
     }
@@ -121,9 +122,9 @@ struct Keymap {
     /// Used only if `cliptui config` gives no keys (an older binary).
     private static let defaults: [String: [String]] = [
         "down": ["j", "down", "ctrl+n", "ctrl+j"], "up": ["k", "up", "ctrl+p", "ctrl+k"],
-        "page_down": ["ctrl+d", "ctrl+f", "pgdown"], "page_up": ["ctrl+u", "ctrl+b", "pgup"],
+        "page_down": ["ctrl+d", "pgdown"], "page_up": ["ctrl+u", "ctrl+b", "pgup"],
         "top": ["g", "home"], "bottom": ["G", "end"], "paste": ["enter"], "copy": ["y"],
-        "preview": ["v", "ctrl+v"], "pin": ["P"], "delete": ["d"], "menu": ["tab", "l", "right"],
+        "preview": ["v", "ctrl+v"], "pin": ["P"], "delete": ["d"], "menu": ["tab", "l", "right", "ctrl+f"],
         "search": ["i", "/"], "normal": ["esc", "ctrl+]", "kj"], "filter_text": ["T"],
         "filter_image": ["I"], "clear": ["C"], "open_url": ["o"], "quit": ["q", "esc", "ctrl+c"],
     ]

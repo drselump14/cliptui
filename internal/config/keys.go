@@ -19,7 +19,7 @@ const SequenceTimeout = 300
 var DefaultKeys = map[string][]string{
 	"down":         {"j", "down", "ctrl+n", "ctrl+j"},
 	"up":           {"k", "up", "ctrl+p", "ctrl+k"},
-	"page_down":    {"ctrl+d", "ctrl+f", "pgdown"},
+	"page_down":    {"ctrl+d", "pgdown"},
 	"page_up":      {"ctrl+u", "ctrl+b", "pgup"},
 	"top":          {"g", "home"},
 	"bottom":       {"G", "end"},
@@ -28,7 +28,7 @@ var DefaultKeys = map[string][]string{
 	"preview":      {"v", "ctrl+v"},
 	"pin":          {"P"},
 	"delete":       {"d"},
-	"menu":         {"tab", "l", "right"},
+	"menu":         {"tab", "l", "right", "ctrl+f"},
 	"search":       {"i", "/"},
 	"normal":       {"esc", "ctrl+]", "kj"},
 	"filter_text":  {"T"},
@@ -40,9 +40,13 @@ var DefaultKeys = map[string][]string{
 
 // InsertCommands are the commands that also work while typing a filter
 // (insert mode), through their keys that don't type text (ctrl+ or alt+
-// combinations and named keys like enter or the arrows). normal works
-// only there.
-var InsertCommands = []string{"normal", "paste", "down", "up", "page_down", "page_up", "preview", "quit"}
+// combinations and named keys like enter or the arrows; not left and
+// right, which move in the filter text). normal works only there.
+var InsertCommands = []string{"normal", "paste", "down", "up", "page_down", "page_up", "preview", "menu", "quit"}
+
+// EditsText reports whether k (canonical) moves the cursor in the filter
+// text, so it never runs a command while typing.
+func EditsText(k string) bool { return k == "left" || k == "right" }
 
 // KeyList is one command's keys; actions.toml may give one key as a
 // plain string.
