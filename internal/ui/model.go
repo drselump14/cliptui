@@ -61,7 +61,7 @@ var (
 	keyPaste = key.NewBinding(key.WithKeys("enter"))
 	keyCopy  = key.NewBinding(key.WithKeys("y"))
 	keyPin   = key.NewBinding(key.WithKeys("P"))
-	keyView  = key.NewBinding(key.WithKeys("p"))
+	keyView  = key.NewBinding(key.WithKeys("v", "ctrl+v"))
 	keyDown  = key.NewBinding(key.WithKeys("ctrl+d", "ctrl+f", "pgdown"))
 	keyUp    = key.NewBinding(key.WithKeys("ctrl+u", "ctrl+b", "pgup"))
 	keyDel   = key.NewBinding(key.WithKeys("d"))
@@ -269,6 +269,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.list.FilterState() == list.Filtering {
 			if key.Matches(msg, keyForce) {
 				return m, tea.Quit
+			}
+			if msg.String() == "ctrl+v" {
+				return m.togglePreview()
 			}
 			nm, cmd := m.updateList(msg)
 			m = nm.(Model)

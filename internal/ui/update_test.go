@@ -138,13 +138,13 @@ func TestPreviewToggle(t *testing.T) {
 	if m.preview || m.list.Width() != 100 || strings.Contains(m.View(), "│") {
 		t.Fatalf("preview should start hidden with a full-width list")
 	}
-	m = drive(t, m, keyMsg("p"))
+	m = drive(t, m, keyMsg("v"))
 	if !m.preview || m.list.Width() != 50 || !strings.Contains(m.View(), "│") {
-		t.Fatalf("p should show the preview at 50:50 (list width %d)", m.list.Width())
+		t.Fatalf("v should show the preview at 50:50 (list width %d)", m.list.Width())
 	}
-	m = drive(t, m, keyMsg("p"))
+	m = drive(t, m, keyMsg("v"))
 	if m.preview || m.list.Width() != 100 {
-		t.Fatalf("second p should hide it again")
+		t.Fatalf("second v should hide it again")
 	}
 }
 

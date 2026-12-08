@@ -118,7 +118,7 @@ func TestActionsMenu(t *testing.T) {
 // An HTML clip previews as text; nothing is run or fetched for it.
 func TestHTMLPreviewAsText(t *testing.T) {
 	m, _ := newTestModel(t, config.Config{}, `<div><h1>Title &amp; more</h1><p>one<br>two</p><script>alert(1)</script><ul><li>a</li><li>b</li></ul></div>`)
-	m = drive(t, m, keyMsg("p"))
+	m = drive(t, m, keyMsg("v"))
 	v := m.previewView()
 	for _, s := range []string{"· html", "Title & more", "one", "two", "• a", "• b"} {
 		if !strings.Contains(v, s) {
@@ -134,7 +134,7 @@ func TestHTMLPreviewAsText(t *testing.T) {
 func TestPreviewCmd(t *testing.T) {
 	cfg := config.Config{Rules: []config.Rule{{Name: "echo", Match: `^ping$`, PreviewCmd: "printf 'pong:%s' {{text}}"}}}
 	m, _ := newTestModel(t, cfg, "ping")
-	m = drive(t, m, keyMsg("p"))
+	m = drive(t, m, keyMsg("v"))
 	if v := m.previewView(); !strings.Contains(v, "pong:ping") || !strings.Contains(v, "· echo") {
 		t.Fatalf("preview:\n%s", v)
 	}

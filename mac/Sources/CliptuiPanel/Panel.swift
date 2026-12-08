@@ -179,6 +179,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                     case "p", "k": m.move(-1)
                     case "w": m.deleteWord()
                     case "u": m.clearQuery()
+                    case "v": m.preview.toggle()
                     case "c": hide()
                     default: break
                     }
@@ -200,6 +201,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             case "u", "b": m.move(-rows)
             case "n": m.move(1)
             case "p": m.move(-1)
+            case "v": m.preview.toggle()
             case "c": hide()
             default: return false
             }
@@ -222,7 +224,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case "l": m.openMenu()
         case "i", "/": m.searching = true
         case "y": pick(paste: false)
-        case "p": m.preview.toggle()
+        case "v": m.preview.toggle()
         case "P": m.togglePin()
         case "d": m.askDelete()
         case "T": m.toggleKind("text")

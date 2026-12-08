@@ -52,7 +52,7 @@ final class Model: ObservableObject {
     /// Fresh state for each time the panel opens.
     func reset() {
         query = ""
-        searching = false
+        searching = true // open ready to type; esc drops to the list keys
         confirmingDelete = nil
         confirmingClear = false
         kind = nil
@@ -445,7 +445,7 @@ enum MenuEntry {
         switch self {
         case .paste: return "↵"
         case .copy: return "y"
-        case .preview: return "p"
+        case .preview: return "v"
         case .pin: return "P"
         case .delete: return "d"
         case .user(_, let a): return a.key

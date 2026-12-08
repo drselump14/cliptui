@@ -104,7 +104,7 @@ struct PanelView: View {
             } else if model.menu != nil {
                 hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
             } else if model.searching {
-                hintRows([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
+                hintRows([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"), ("^v", "preview"),
                           ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "kind")])
             } else {
                 hints
@@ -150,7 +150,7 @@ struct PanelView: View {
 
     private var hints: some View {
         let pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
-                     ("p", "preview"), ("P", "pin"), ("d", "del"), ("T/I", "text/img"), ("C", "clear"),
+                     ("v", "preview"), ("P", "pin"), ("d", "del"), ("T/I", "text/img"), ("C", "clear"),
                      ("esc", "close")]
         return hintRows(pairs)
     }

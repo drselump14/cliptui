@@ -60,7 +60,7 @@ done
 
 `mac/` is a small SwiftUI app, "Cliptui Panel". It's a floating,
 see-through, blurred panel that doesn't take focus from the app you're
-in. It centers on the screen with the mouse and shows 10 clips. `p`
+in. It centers on the screen with the mouse and shows 10 clips. `v`
 opens the preview in a second panel beside it, on whichever side has
 room. Images get a panel shaped like the image.
 
@@ -248,7 +248,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `/` | filter (fuzzy); `enter` applies, `esc` cancels |
 | `enter` | copy the clip, quit, and paste it into the window you came from |
 | `y` | copy the clip to the clipboard and quit (no paste) |
-| `p` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
+| `v`, `ctrl+v` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
 | `P` | pin / unpin (pinned clips never expire; they keep their place in the list) |
 | `d` | delete, after asking: `y` or `d` confirms, any other key keeps the clip |
 | `o` | open a URL clip with your default browser (or whatever handles web links) |
@@ -265,7 +265,7 @@ that fails the clip is still on the clipboard. Since "the window behind"
 is whatever was in front before cliptui, run it in its own window (as
 `tui clip` does), not in a tab of the terminal you want to paste into.
 
-While typing a filter every key is filter text, so `p`, `P`, `d` and action
+While typing a filter every key is filter text, so `v`, `P`, `d` and action
 keys don't fire.
 
 The **actions menu** (`l`) lists what you can do with the selected clip:
@@ -286,13 +286,13 @@ another terminal, image clips show their file path instead.
 
 ### The panel's search field
 
-The macOS panel has two modes. It opens in **normal** mode, on the
-list, with the same keys as above. `i` (or `/`) switches to **insert**
-mode, typing a filter: `↑` / `↓` (or `ctrl+n` / `ctrl+p`) move while
-typing, `backspace` / `ctrl+w` / `ctrl+u` delete a character / word /
-everything, and `esc` (or `enter`) goes back to normal mode, keeping the
-filter. In normal mode `esc` closes the panel (it opens fresh, with no
-filter, next time); to drop a filter, `i` then `ctrl+u`.
+The macOS panel has two modes. It opens in **insert** mode, typing a
+filter: `↑` / `↓` (or `ctrl+n` / `ctrl+p`) move while typing,
+`backspace` / `ctrl+w` / `ctrl+u` delete a character / word /
+everything, `enter` pastes the highlighted clip, and `esc` goes to
+**normal** mode, keeping the filter. Normal mode has the list keys
+above; `i` (or `/`) goes back to typing, and `esc` closes the panel (it
+opens fresh, with no filter, next time). So `esc esc` closes it.
 
 The filter is fzf-style: space-separated terms, all of which must match,
 in any order. A term with an uppercase letter is case-sensitive.
