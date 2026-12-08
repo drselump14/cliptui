@@ -11,7 +11,7 @@ import (
 
 // popupWindow resizes cliptui's own window when the preview is toggled,
 // but only when cliptui runs as the `tui clip` popup: a kitty OS window
-// titled "clip", the same thing the yabairc rule matches. Run from an
+// titled "clip" ("tui-clip" from tui), the same thing the yabairc rule matches. Run from an
 // ordinary terminal, it never touches that terminal's window.
 type popupWindow struct {
 	id      atomic.Int64 // yabai/OS window id; 0 = not a popup, don't resize
@@ -49,7 +49,7 @@ func (p *popupWindow) find() tea.Cmd {
 		var w struct {
 			Title string `json:"title"`
 		}
-		if json.Unmarshal(out, &w) != nil || w.Title != "clip" {
+		if json.Unmarshal(out, &w) != nil || (w.Title != "clip" && w.Title != "tui-clip") {
 			return nil
 		}
 		p.id.Store(wid)

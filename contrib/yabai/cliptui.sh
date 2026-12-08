@@ -1,7 +1,7 @@
 # yabai rules for cliptui. Sourced by yabairc from ~/.config/yabai/yabairc.d/
 # (symlink this file there).
 #
-# The `tui clip` popup is a kitty window titled "clip": small, centered on
+# The `tui clip` popup is a kitty window titled "tui-clip" ("clip" before): small, centered on
 # screen, 1/10 wide, 11/96 tall = its 10 rows plus header/footer at kitty's
 # font_size 10 (fewer rows if shorter). The preview is hidden at start; p
 # shows it, and cliptui itself regrids the window (window_grid /
@@ -14,5 +14,5 @@
 # registering the window.
 #
 # Your catch-all kitty rule must exclude this title, e.g.
-#   title!="^(...|clip$)"
-yabai -m rule --add label="cliptui" app="^kitty" title="^clip$" grid=96:20:9:42:2:11
+#   title!="^(...|(tui-)?clip$)"
+yabai -m rule --add label="cliptui" app="^kitty" title="^(tui-)?clip$" grid=96:20:9:42:2:11
