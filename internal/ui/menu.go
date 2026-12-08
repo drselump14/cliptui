@@ -19,6 +19,7 @@ import (
 type menuEntry struct {
 	title string
 	key   string // the list key that does the same, shown on the right
+	cmd   string // its command in the keymap, for a built-in
 	run   func(m Model) (tea.Model, tea.Cmd)
 }
 
@@ -32,16 +33,16 @@ func (m Model) openMenu() Model {
 	}
 	c := it.clip
 	menu := []menuEntry{
-		{"Paste", "↵", func(m Model) (tea.Model, tea.Cmd) { return m.copyBack(true) }},
-		{"Copy", "y", func(m Model) (tea.Model, tea.Cmd) { return m.copyBack(false) }},
+		{"Paste", m.keys.label("paste"), "paste", func(m Model) (tea.Model, tea.Cmd) { return m.copyBack(true) }},
+		{"Copy", m.keys.label("copy"), "copy", func(m Model) (tea.Model, tea.Cmd) { return m.copyBack(false) }},
 	}
 	if it.rule.Name == "url" {
-		menu = append(menu, menuEntry{"Open in browser", "o", func(m Model) (tea.Model, tea.Cmd) { return m.openURL(c) }})
+		menu = append(menu, menuEntry{"Open in browser", m.keys.label("open_url"), "open_url", func(m Model) (tea.Model, tea.Cmd) { return m.openURL(c) }})
 	}
 	if c.Kind == store.KindImage {
 		menu = append(menu,
-			menuEntry{"Open image", "", func(m Model) (tea.Model, tea.Cmd) { return m.openWith("opened", c.ImagePath) }},
-			menuEntry{"Reveal in Finder", "", func(m Model) (tea.Model, tea.Cmd) { return m.openWith("revealed", "-R", c.ImagePath) }},
+			menuEntry{"Open image", "", "", func(m Model) (tea.Model, tea.Cmd) { return m.openWith("opened", c.ImagePath) }},
+			menuEntry{"Reveal in Finder", "", "", func(m Model) (tea.Model, tea.Cmd) { return m.openWith("revealed", "-R", c.ImagePath) }},
 		)
 	}
 	for _, a := range m.actions {
@@ -56,16 +57,16 @@ func (m Model) openMenu() Model {
 		case "copy":
 			title += "  → copy"
 		}
-		menu = append(menu, menuEntry{title, a.Key, func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) }})
+		menu = append(menu, menuEntry{title, a.Key, "", func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) }})
 	}
 	pin := "Pin"
 	if c.Pinned {
 		pin = "Unpin"
 	}
 	menu = append(menu,
-		menuEntry{"Toggle preview", "v", func(m Model) (tea.Model, tea.Cmd) { return m.togglePreview() }},
-		menuEntry{pin, "P", func(m Model) (tea.Model, tea.Cmd) { return m.togglePin() }},
-		menuEntry{"Delete", "d", func(m Model) (tea.Model, tea.Cmd) { return m.askDelete(), nil }},
+		menuEntry{"Toggle preview", m.keys.label("preview"), "preview", func(m Model) (tea.Model, tea.Cmd) { return m.togglePreview() }},
+		menuEntry{pin, m.keys.label("pin"), "pin", func(m Model) (tea.Model, tea.Cmd) { return m.togglePin() }},
+		menuEntry{"Delete", m.keys.label("delete"), "delete", func(m Model) (tea.Model, tea.Cmd) { return m.askDelete(), nil }},
 	)
 	m.menu = menu
 	m.menuSel = 0
@@ -94,7 +95,7 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return e.run(m)
 	default:
 		for _, e := range m.menu {
-			if e.key != "" && e.key == k {
+			if (e.cmd != "" && m.keys.normal[k] == e.cmd) || (e.cmd == "" && e.key != "" && e.key == k) {
 				m.menu = nil
 				return e.run(m)
 			}

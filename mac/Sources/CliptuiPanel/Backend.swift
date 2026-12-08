@@ -55,6 +55,7 @@ struct PanelConfig: Decodable {
     let panel_blur: Int?
     let panel_preview_width: Int?
     let panel_row_gap: Int?
+    let keys: [String: [String]]?
 }
 
 enum Backend {
@@ -105,7 +106,7 @@ enum Backend {
     }
 
     static func config() -> PanelConfig {
-        (try? JSONDecoder().decode(PanelConfig.self, from: run(["config"]))) ?? PanelConfig(actions: nil, panel_font_size: nil, panel_opacity: nil, panel_blur: nil, panel_preview_width: nil, panel_row_gap: nil)
+        (try? JSONDecoder().decode(PanelConfig.self, from: run(["config"]))) ?? PanelConfig(actions: nil, panel_font_size: nil, panel_opacity: nil, panel_blur: nil, panel_preview_width: nil, panel_row_gap: nil, keys: nil)
     }
 
     static func togglePin(_ id: String) throws { _ = try run(["pin", id]) }

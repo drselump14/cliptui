@@ -111,6 +111,11 @@ type Config struct {
 	// only fills in variables that aren't set already. Not sent to the
 	// panel.
 	Env map[string]string `toml:"env" json:"-"`
+	// Keys rebinds the list's commands ([keys] in actions.toml; see
+	// DefaultKeys). Bindings is the result over the defaults, what the TUI
+	// uses and the panel gets (as "keys").
+	Keys     map[string]KeyList  `toml:"keys" json:"-"`
+	Bindings map[string][]string `toml:"-" json:"keys"`
 }
 
 // UseBuiltinRules reports whether the built-in rules apply.
@@ -188,11 +193,39 @@ const example = `# cliptui settings. Actions are Alfred-style commands you run o
 # [[rules]]
 # name    = "secret"   # a built-in's name, no match: uses its pattern
 # on_copy = "~/.config/cliptui/scripts/save-to-1password.sh"   # run on new copies
+
+# --- keys: rebind the list's commands (TUI and panel) ---
+# Each entry replaces that command's keys; [] unbinds it. Keys look like
+# "j", "G", "ctrl+]", "alt+x", "enter", "esc", "tab", "space", "pgdown".
+# Commands and their defaults:
+#   down j down ctrl+n ctrl+j · up k up ctrl+p ctrl+k
+#   page_down ctrl+d ctrl+f pgdown · page_up ctrl+u ctrl+b pgup
+#   top g home · bottom G end · paste enter · copy y · preview v ctrl+v
+#   pin P · delete d · menu tab l right · search i / · open_url o
+#   filter_text T · filter_image I · clear C · quit q esc ctrl+c
+#   normal esc ctrl+] kj   (leave the filter; "kj" = k then j, quickly)
+# While typing a filter only the keys that don't type text work (ctrl+…,
+# enter, esc, arrows), for normal, paste, down, up, page_*, preview, quit.
+
+# [keys]
+# preview = ["v", "ctrl+v"]
+# normal  = ["esc", "ctrl+]", "jk"]
 `
 
 // Load reads ~/.config/cliptui/actions.toml, writing a commented example
-// there first if nothing exists yet.
+// there first if nothing exists yet. Bindings is always filled in, with
+// the defaults where the file has a problem.
 func Load() (Config, error) {
+	cfg, err := load()
+	b, kerr := ResolveKeys(cfg.Keys)
+	cfg.Bindings = b
+	if err == nil && kerr != nil {
+		err = fmt.Errorf("%s: %w", Path(), kerr)
+	}
+	return cfg, err
+}
+
+func load() (Config, error) {
 	cfg := Config{PanelFontSize: DefaultPanelFontSize, PanelOpacity: DefaultPanelOpacity, PanelBlur: DefaultPanelBlur, PanelPreviewWidth: DefaultPanelPreviewWidth, WindowGrid: DefaultWindowGrid, PreviewGrid: DefaultPreviewGrid, PopupOpacity: DefaultPopupOpacity}
 	path := Path()
 

@@ -245,7 +245,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `j` / `k`, `↓` / `↑` | move (10 rows visible; the list scrolls) |
 | `g` / `G` | first / last |
 | `ctrl+d` / `ctrl+u` | down / up 10 (also `pgdown` / `pgup`) |
-| `/` | filter (fuzzy); `enter` applies, `esc` cancels |
+| `/`, `i` | type a filter (fuzzy); `esc`, `ctrl+]` or `kj` (typed quickly) stop typing and keep it, `enter` pastes the top match |
 | `enter` | copy the clip, quit, and paste it into the window you came from |
 | `y` | copy the clip to the clipboard and quit (no paste) |
 | `v`, `ctrl+v` | show / hide the preview (hidden at start; the `tui clip` popup grows to fit it, the panel opens a second panel beside the list) |
@@ -255,7 +255,7 @@ Logs: `~/.local/share/cliptui/daemon.log` (the daemon's own log) and
 | `T` / `I` | show only text / image clips; the same key again shows all |
 | `C` | clear recent history: then `1` 5m, `2` 15m; any other key cancels. Pinned clips always stay |
 | `l` (or `tab`, `→`) | actions menu: in it `j`/`k` move, `l`/`enter` run, `h`/`esc` back |
-| `esc` | clear the filter if one is applied, otherwise quit |
+| `esc` | clear the filter if one is applied (TUI), otherwise quit |
 | `q`, `ctrl+c` | quit |
 | *your keys* | custom actions from `actions.toml` |
 
@@ -266,7 +266,35 @@ is whatever was in front before cliptui, run it in its own window (as
 `tui clip` does), not in a tab of the terminal you want to paste into.
 
 While typing a filter every key is filter text, so `v`, `P`, `d` and action
-keys don't fire.
+keys don't fire; only keys that don't type text do (`ctrl+…`, `enter`,
+`esc`, the arrows), plus the `kj` sequence.
+
+**Your own keys.** A `[keys]` table in `actions.toml` rebinds any of
+these, in the TUI and the panel alike. Each entry replaces that
+command's keys (`[]` unbinds it); the rest keep their defaults:
+
+```toml
+[keys]
+preview = ["p", "ctrl+v"]
+normal  = ["esc", "ctrl+]", "jk"]   # leave the filter; "jk" = j then k, quickly
+```
+
+Commands (defaults): `down` (j ↓ ctrl+n ctrl+j), `up` (k ↑ ctrl+p
+ctrl+k), `page_down` (ctrl+d ctrl+f pgdown), `page_up` (ctrl+u ctrl+b
+pgup), `top` (g home), `bottom` (G end), `paste` (enter), `copy` (y),
+`preview` (v ctrl+v), `pin` (P), `delete` (d), `menu` (tab l →),
+`search` (i /), `normal` (esc ctrl+] kj), `filter_text` (T),
+`filter_image` (I), `clear` (C), `open_url` (o), `quit` (q esc ctrl+c).
+Keys are written like `j`, `G`, `ctrl+]`, `alt+x`, `enter`, `esc`, `tab`,
+`space`, `pgdown`; a two-letter key like `kj` is a sequence (only for
+`normal`), its second key within 300ms of the first. While typing a
+filter `normal`, `paste`, `down`, `up`, `page_down`, `page_up`, `preview`
+and `quit` work through their non-text keys, in that order (so `esc` is
+`normal` there, not `quit`); `ctrl+w`, `ctrl+u` and `backspace` always
+edit the filter. A key on two commands, an unknown command or a bad key
+is reported (in the TUI's status line, or by `cliptui config`) and that
+entry keeps its defaults. The footers and the actions menu show your
+keys.
 
 The **actions menu** (`l`) lists what you can do with the selected clip:
 paste, copy, open in browser (URLs, `o`), open or reveal in Finder (images),
@@ -289,8 +317,8 @@ another terminal, image clips show their file path instead.
 The macOS panel has two modes. It opens in **insert** mode, typing a
 filter: `↑` / `↓` (or `ctrl+n` / `ctrl+p`) move while typing,
 `backspace` / `ctrl+w` / `ctrl+u` delete a character / word /
-everything, `enter` pastes the highlighted clip, and `esc` goes to
-**normal** mode, keeping the filter. Normal mode has the list keys
+everything, `enter` pastes the highlighted clip, and `esc`, `ctrl+]`
+or `kj` go to **normal** mode, keeping the filter. Normal mode has the list keys
 above; `i` (or `/`) goes back to typing, and `esc` closes the panel (it
 opens fresh, with no filter, next time). So `esc esc` closes it.
 

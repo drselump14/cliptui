@@ -29,6 +29,8 @@ final class Model: ObservableObject {
     @Published private(set) var actions: [Action] = []
     @Published private(set) var metrics = Metrics(base: 15, gap: 4)
     @Published private(set) var look = Look()
+    /// [keys] from actions.toml over the defaults.
+    @Published private(set) var keys = Keymap(nil)
 
     /// The actions menu (tab) for the selected clip, when open.
     @Published private(set) var menu: [MenuEntry]?
@@ -80,6 +82,7 @@ final class Model: ObservableObject {
     func loadConfig() {
         let cfg = Backend.config()
         actions = cfg.actions ?? []
+        keys = Keymap(cfg.keys)
         metrics = Metrics(base: CGFloat(cfg.panel_font_size ?? 15), gap: CGFloat(cfg.panel_row_gap ?? 4))
         look = Look(opacity: cfg.panel_opacity ?? 0.7, blur: cfg.panel_blur ?? 20,
                     previewWidth: cfg.panel_preview_width ?? 800)
@@ -440,18 +443,23 @@ enum MenuEntry {
         }
     }
 
-    /// The key that runs it from the list (and from the menu).
-    var key: String {
+    /// Its command in the keymap, for a built-in the list has a key for.
+    var command: String? {
         switch self {
-        case .paste: return "↵"
-        case .copy: return "y"
-        case .preview: return "v"
-        case .pin: return "P"
-        case .delete: return "d"
-        case .user(_, let a): return a.key
-        case .openURL: return "o"
-        case .openFile, .reveal: return ""
+        case .paste: return "paste"
+        case .copy: return "copy"
+        case .preview: return "preview"
+        case .pin: return "pin"
+        case .delete: return "delete"
+        case .openURL: return "open_url"
+        case .user, .openFile, .reveal: return nil
         }
+    }
+
+    /// The key that runs it from the list (and from the menu).
+    func key(_ km: Keymap) -> String {
+        if case .user(_, let a) = self { return a.key }
+        return command.map { km.label($0) } ?? ""
     }
 }
 

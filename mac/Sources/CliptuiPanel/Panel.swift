@@ -130,10 +130,16 @@ final class PanelController: NSObject, NSWindowDelegate {
         case down = 125, up = 126, left = 123, right = 124, pageDown = 121, pageUp = 116
     }
 
+    /// The first key of a possible sequence (normal = "kj") typed into
+    /// the filter, and when.
+    private var seqFirst: Character?
+    private var seqAt = Date.distantPast
+
     /// Two modes: normal (the list's keys) and insert (typing the filter).
-    /// i or / starts typing; esc goes back to normal, keeping the filter,
-    /// and enter pastes the highlighted match. In normal mode esc closes
-    /// the panel.
+    /// The keys come from the keymap ([keys] in actions.toml): search
+    /// starts typing; normal (esc, ctrl+], kj) goes back, keeping the
+    /// filter; paste pastes the highlighted match. In normal mode quit
+    /// (esc) closes the panel.
     private func handle(_ e: NSEvent) -> Bool {
         let m = model
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -141,7 +147,6 @@ final class PanelController: NSObject, NSWindowDelegate {
         let ctrl = flags.contains(.control)
         let key = Key(rawValue: e.keyCode)
         let ch = e.charactersIgnoringModifiers ?? ""
-        let rows = Model.visibleRows
 
         // A delete waiting for confirmation takes the next key, whatever it is.
         if m.confirmingDelete != nil {
@@ -156,89 +161,81 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         if m.menu != nil { return handleMenu(e, key: key, ch: ch, ctrl: ctrl) }
 
-        // Keys that mean the same in both modes.
-        switch key {
-        case .down: m.move(1); return true
-        case .up: m.move(-1); return true
-        case .pageDown: m.move(rows); return true
-        case .pageUp: m.move(-rows); return true
-        default: break
-        }
-
         if m.searching {
-            switch key {
-            case .esc: m.searching = false
-            // enter pastes the highlighted match straight away, like in
-            // normal mode, instead of only leaving search mode first.
-            case .enter, .keypadEnter: m.flushFilter(); m.searching = false; pick(paste: true)
-            case .backspace: m.backspace()
-            default:
-                if ctrl {
-                    switch ch.lowercased() {
-                    case "n", "j": m.move(1)
-                    case "p", "k": m.move(-1)
-                    case "w": m.deleteWord()
-                    case "u": m.clearQuery()
-                    case "v": m.preview.toggle()
-                    case "c": hide()
-                    default: break
-                    }
-                    return true
-                }
-                // Arrow and other function keys arrive as private-use
-                // characters; they're not filter text.
-                guard !flags.contains(.function), let typed = e.characters, !typed.isEmpty,
-                      typed.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
-                else { return true }
-                m.type(typed)
+            let first = seqFirst
+            seqFirst = nil
+            // Line editing first: it owns these whatever the keymap says.
+            if key == .backspace && !ctrl { m.backspace(); return true }
+            if ctrl && ch.lowercased() == "w" { m.deleteWord(); return true }
+            if ctrl && ch.lowercased() == "u" { m.clearQuery(); return true }
+            if let cmd = m.keys.command(for: e, insert: true) {
+                run(cmd)
+                return true
+            }
+            // Other ctrl/alt keys, arrows and function keys aren't text.
+            guard !ctrl, !flags.contains(.option), !flags.contains(.function),
+                  let typed = e.characters, !typed.isEmpty,
+                  typed.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
+            else { return true }
+            // The second key of a sequence, quickly: take the first back
+            // out of the filter and leave it.
+            if let f = first, typed.count == 1, Date().timeIntervalSince(seqAt) < Keymap.sequenceTimeout,
+               m.keys.sequences.contains(String(f) + typed) {
+                m.backspace()
+                run("normal")
+                return true
+            }
+            m.type(typed)
+            if typed.count == 1, m.keys.sequences.contains(where: { $0.first == typed.first }) {
+                seqFirst = typed.first
+                seqAt = Date()
             }
             return true
-        }
-
-        if ctrl {
-            switch ch {
-            case "d", "f": m.move(rows)
-            case "u", "b": m.move(-rows)
-            case "n": m.move(1)
-            case "p": m.move(-1)
-            case "v": m.preview.toggle()
-            case "c": hide()
-            default: return false
-            }
-            return true
-        }
-
-        switch key {
-        case .enter, .keypadEnter: pick(paste: true); return true
-        case .tab, .right: m.openMenu(); return true
-        case .esc: hide(); return true
-        default: break
         }
 
         m.setStatus(nil)
-        switch ch {
-        case "j": m.move(1)
-        case "k": m.move(-1)
-        case "g": m.select(0)
-        case "G": m.select(m.shown.count - 1)
-        case "l": m.openMenu()
-        case "i", "/": m.searching = true
-        case "y": pick(paste: false)
-        case "v": m.preview.toggle()
-        case "P": m.togglePin()
-        case "d": m.askDelete()
-        case "T": m.toggleKind("text")
-        case "I": m.toggleKind("image")
-        case "C": m.askClear()
-        case "q": hide()
-        default:
-            if let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {
+        if let cmd = m.keys.command(for: e, insert: false) {
+            // A user action on open_url's key wins (o is often taken).
+            if cmd == "open_url", !ctrl, let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {
                 run(i)
-            } else if ch == "o", m.current?.rule == "url" {
-                perform(.openURL) // a user action on o, above, wins
+            } else {
+                run(cmd)
             }
+            return true
+        }
+        if ctrl { return false }
+        if let i = m.actions.firstIndex(where: { !$0.key.isEmpty && $0.key == ch }) {
+            run(i)
         }
         return true
+    }
+
+    /// Runs a keymap command (config.DefaultKeys has them all).
+    private func run(_ cmd: String) {
+        let m = model
+        let rows = Model.visibleRows
+        switch cmd {
+        case "down": m.move(1)
+        case "up": m.move(-1)
+        case "page_down": m.move(rows)
+        case "page_up": m.move(-rows)
+        case "top": m.select(0)
+        case "bottom": m.select(m.shown.count - 1)
+        case "normal": m.flushFilter(); m.searching = false
+        case "search": m.searching = true
+        case "paste": m.flushFilter(); m.searching = false; pick(paste: true)
+        case "copy": pick(paste: false)
+        case "preview": m.preview.toggle()
+        case "pin": m.togglePin()
+        case "delete": m.askDelete()
+        case "menu": m.openMenu()
+        case "filter_text": m.toggleKind("text")
+        case "filter_image": m.toggleKind("image")
+        case "clear": m.askClear()
+        case "open_url": if m.current?.rule == "url" { perform(.openURL) }
+        case "quit": hide()
+        default: break
+        }
     }
 
     /// The actions menu: move with j/k or the arrows, enter runs, a
@@ -275,7 +272,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             if menu.indices.contains(m.menuSelected) { perform(menu[m.menuSelected]) }
         case "q": hide()
         default:
-            if !ch.isEmpty, let entry = menu.first(where: { $0.key == ch }) { perform(entry) }
+            let cmd = m.keys.command(for: e, insert: false)
+            if let entry = menu.first(where: { entry in
+                if let c = entry.command { return c == cmd }
+                return !ch.isEmpty && entry.key(m.keys) == ch
+            }) { perform(entry) }
         }
         return true
     }

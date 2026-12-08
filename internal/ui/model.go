@@ -56,20 +56,8 @@ const (
 	previewTextCap = 16 * 1024
 )
 
-var (
-	keyQuit  = key.NewBinding(key.WithKeys("q", "esc", "ctrl+c"))
-	keyPaste = key.NewBinding(key.WithKeys("enter"))
-	keyCopy  = key.NewBinding(key.WithKeys("y"))
-	keyPin   = key.NewBinding(key.WithKeys("P"))
-	keyView  = key.NewBinding(key.WithKeys("v", "ctrl+v"))
-	keyDown  = key.NewBinding(key.WithKeys("ctrl+d", "ctrl+f", "pgdown"))
-	keyUp    = key.NewBinding(key.WithKeys("ctrl+u", "ctrl+b", "pgup"))
-	keyDel   = key.NewBinding(key.WithKeys("d"))
-	keyText  = key.NewBinding(key.WithKeys("T"))
-	keyImage = key.NewBinding(key.WithKeys("I"))
-	keyClear = key.NewBinding(key.WithKeys("C"))
-	keyForce = key.NewBinding(key.WithKeys("ctrl+c"))
-)
+// keyForce quits from the delete and clear prompts, whatever the keymap.
+var keyForce = key.NewBinding(key.WithKeys("ctrl+c"))
 
 type Model struct {
 	ctx     context.Context
@@ -102,6 +90,10 @@ type Model struct {
 	previewMode string         // config preview_mode
 	native      *nativePreview // the panel app's floating preview, when connected
 	blurred     bool           // the terminal says another window or tab has focus
+
+	keys     *keymap   // [keys] in actions.toml over the defaults
+	seqFirst string    // while typing a filter: a key that may start a sequence (kj)...
+	seqAt    time.Time // ...and when it was typed
 }
 
 // New builds the TUI over every clip currently in the store. cfgErr, if
@@ -122,6 +114,8 @@ func New(ctx context.Context, st *store.Store, cfg config.Config, cfgErr error) 
 	l.SetStatusBarItemName("clip", "clips")
 	// q/esc/ctrl+c are handled in Update so Esc can still clear a filter.
 	l.DisableQuitKeybindings()
+	keys := newKeymap(cfg.Bindings)
+	l.KeyMap = listKeyMap(keys)
 
 	m := Model{
 		ctx:     ctx,
@@ -134,6 +128,7 @@ func New(ctx context.Context, st *store.Store, cfg config.Config, cfgErr error) 
 		rich:    richCache{},
 
 		previewMode: cfg.PreviewMode,
+		keys:        keys,
 	}
 	if cfgErr != nil {
 		m.setStatus(cfgErr.Error(), true)
@@ -264,30 +259,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		// While the filter prompt is open every key is filter text (except
-		// ctrl+c), so none of our single-letter bindings may fire.
+		// While the filter prompt is open keys type text, but for the
+		// insert-mode commands on ctrl+…, enter, esc and the like.
 		if m.list.FilterState() == list.Filtering {
-			if key.Matches(msg, keyForce) {
-				return m, tea.Quit
-			}
-			if msg.String() == "ctrl+v" {
-				return m.togglePreview()
-			}
-			nm, cmd := m.updateList(msg)
-			m = nm.(Model)
-			// Enter pastes the highlighted match right away instead of
-			// only applying the filter (which needed a second enter).
-			// tab/up/down still just apply it, for the other commands.
-			if key.Matches(msg, keyPaste) && len(m.list.VisibleItems()) > 0 {
-				return m.copyBack(true)
-			}
-			// up/down apply the filter in the list itself without moving;
-			// move too, so the first press already reaches the next match.
-			if k := msg.String(); (k == "up" || k == "down") && m.list.FilterState() == list.FilterApplied {
-				nm, cmd2 := m.updateList(msg)
-				return nm, tea.Batch(cmd, cmd2)
-			}
-			return m, cmd
+			return m.updateFiltering(msg)
 		}
 		// A delete waiting for confirmation takes the next key: y or d
 		// deletes, anything else (but ctrl+c, which quits) keeps the clip.
@@ -323,17 +298,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.menu != nil {
 			return m.updateMenu(msg)
 		}
-		if k := msg.String(); k == "l" || k == "tab" || k == "right" {
-			return m.openMenu(), nil
-		}
 
-		switch {
-		case key.Matches(msg, keyQuit):
+		k := msg.String()
+		switch m.keys.normal[k] {
+		case "menu":
+			return m.openMenu(), nil
+		case "quit":
 			// Esc with a filter applied belongs to the list (clears it);
 			// the cursor stays on the clip it was on.
-			if msg.String() == "esc" && m.list.FilterState() != list.Unfiltered {
+			if k == "esc" && m.list.FilterState() != list.Unfiltered {
 				c, had := m.selected()
-				m.list, _ = m.list.Update(msg)
+				m.list.ResetFilter()
 				if had {
 					for i, it := range m.list.Items() {
 						if ci, ok := it.(clipItem); ok && ci.clip.ID == c.ID {
@@ -345,40 +320,132 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.afterListChange()
 			}
 			return m, tea.Quit
-		case key.Matches(msg, keyPaste):
+		case "paste":
 			return m.copyBack(true)
-		case key.Matches(msg, keyCopy):
+		case "copy":
 			return m.copyBack(false)
-		case key.Matches(msg, keyView):
+		case "preview":
 			return m.togglePreview()
-		case key.Matches(msg, keyDown):
-			m.list.Select(min(m.list.Index()+m.rows(), max(0, len(m.list.VisibleItems())-1)))
-			return m, m.afterListChange()
-		case key.Matches(msg, keyUp):
-			m.list.Select(max(0, m.list.Index()-m.rows()))
-			return m, m.afterListChange()
-		case key.Matches(msg, keyPin):
+		case "down", "up", "page_down", "page_up", "top", "bottom":
+			return m.move(m.keys.normal[k])
+		case "search":
+			return m.updateList(msg) // the list's Filter binding has the search keys
+		case "pin":
 			return m.togglePin()
-		case key.Matches(msg, keyDel):
+		case "delete":
 			return m.askDelete(), nil
-		case key.Matches(msg, keyText):
+		case "filter_text":
 			return m.toggleKind(store.KindText)
-		case key.Matches(msg, keyImage):
+		case "filter_image":
 			return m.toggleKind(store.KindImage)
-		case key.Matches(msg, keyClear):
+		case "clear":
 			return m.askClear(), nil
-		}
-		if a, ok := m.actionFor(msg.String()); ok {
-			return m.runAction(a)
-		}
-		// o opens a URL clip (a user action on o, above, wins).
-		if msg.String() == "o" {
+		case "open_url":
+			// A user action on the same key wins.
+			if a, ok := m.actionFor(k); ok {
+				return m.runAction(a)
+			}
 			if it, ok := m.list.SelectedItem().(clipItem); ok && it.rule.Name == "url" {
 				return m.openURL(it.clip)
 			}
+			return m, nil
+		}
+		if a, ok := m.actionFor(k); ok {
+			return m.runAction(a)
 		}
 	}
 	return m.updateList(msg)
+}
+
+// updateFiltering handles a key while the filter prompt is open.
+func (m Model) updateFiltering(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	k := msg.String()
+	// The second key of a sequence (normal = "kj"), typed quickly: the
+	// first one went into the filter; take it out again, and leave.
+	first := m.seqFirst
+	m.seqFirst = ""
+	if first != "" && m.keys.seqs[first+k] && time.Since(m.seqAt) < seqTimeout {
+		v := []rune(m.list.FilterValue())
+		if len(v) > 0 {
+			v = v[:len(v)-1]
+		}
+		if len(v) == 0 {
+			m.list.ResetFilter()
+		} else {
+			m.list.SetFilterText(string(v)) // filters now and applies it
+		}
+		return m, m.afterListChange()
+	}
+	switch c := m.keys.insert[k]; c {
+	case "quit":
+		return m, tea.Quit
+	case "preview":
+		return m.togglePreview()
+	case "normal":
+		return m.acceptFilter()
+	case "paste":
+		// Pastes the highlighted match right away, instead of only
+		// applying the filter (which needed a second enter).
+		nm, cmd := m.acceptFilter()
+		if m = nm.(Model); len(m.list.VisibleItems()) > 0 {
+			return m.copyBack(true)
+		}
+		return m, cmd
+	case "down", "up", "page_down", "page_up":
+		// Apply the filter and move, so the first press already reaches
+		// the next match.
+		nm, cmd := m.acceptFilter()
+		nm, cmd2 := nm.(Model).move(c)
+		return nm, tea.Batch(cmd, cmd2)
+	}
+	if m.keys.starts[k] {
+		m.seqFirst, m.seqAt = k, time.Now()
+	}
+	return m.updateList(msg)
+}
+
+// acceptFilter leaves the filter prompt, keeping the filter.
+func (m Model) acceptFilter() (tea.Model, tea.Cmd) {
+	return m.updateList(tea.KeyMsg{Type: tea.KeyTab}) // AcceptWhileFiltering, listKeyMap
+}
+
+// move runs a movement command.
+func (m Model) move(cmd string) (tea.Model, tea.Cmd) {
+	last := max(0, len(m.list.VisibleItems())-1)
+	switch cmd {
+	case "down":
+		m.list.Select(min(m.list.Index()+1, last))
+	case "up":
+		m.list.Select(max(m.list.Index()-1, 0))
+	case "page_down":
+		m.list.Select(min(m.list.Index()+m.rows(), last))
+	case "page_up":
+		m.list.Select(max(0, m.list.Index()-m.rows()))
+	case "top":
+		m.list.Select(0)
+	case "bottom":
+		m.list.Select(last)
+	}
+	return m, m.afterListChange()
+}
+
+// listKeyMap leaves the list only its filter keys: search starts typing
+// a filter, tab accepts it (acceptFilter), esc clears it. Moving and
+// everything else is ours (Update), so [keys] decides them.
+func listKeyMap(km *keymap) list.KeyMap {
+	off := key.NewBinding(key.WithDisabled())
+	l := list.DefaultKeyMap()
+	l.CursorUp, l.CursorDown, l.PrevPage, l.NextPage, l.GoToStart, l.GoToEnd = off, off, off, off, off, off
+	l.ShowFullHelp, l.CloseFullHelp, l.Quit, l.ForceQuit = off, off, off, off
+	var search []string
+	for _, k := range km.keys["search"] {
+		search = append(search, teaKey(k))
+	}
+	l.Filter = key.NewBinding(key.WithKeys(search...))
+	l.AcceptWhileFiltering = key.NewBinding(key.WithKeys("tab"))
+	l.CancelWhileFiltering = key.NewBinding(key.WithKeys("esc"))
+	l.ClearFilter = key.NewBinding(key.WithKeys("esc"))
+	return l
 }
 
 // updateList forwards msg to the list, keeps the cursor in range, and
@@ -872,7 +939,15 @@ func (m Model) footerView() string {
 	if m.menu != nil {
 		return helpStyle.Render(truncateWidth(menuHint(), m.width))
 	}
-	hints := "↵ paste  l actions  y copy  / find  p view  P pin  d del  T/I text/img  C clear  q quit"
+	var hints string
+	for _, h := range [][2]string{{"paste", "paste"}, {"menu", "actions"}, {"copy", "copy"}, {"search", "find"},
+		{"preview", "view"}, {"pin", "pin"}, {"delete", "del"}, {"filter_text", "text"}, {"filter_image", "img"},
+		{"clear", "clear"}, {"quit", "quit"}} {
+		if l := m.keys.label(h[0]); l != "" {
+			hints += "  " + l + " " + h[1]
+		}
+	}
+	hints = strings.TrimPrefix(hints, "  ")
 	for _, a := range m.actions {
 		if a.Key != "" { // menu-only actions are in the actions menu
 			hints += fmt.Sprintf("  %s %s", a.Key, clipops.ActionName(a))

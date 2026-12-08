@@ -104,8 +104,7 @@ struct PanelView: View {
             } else if model.menu != nil {
                 hintRows([("l/↵", "run"), ("j/k", "move"), ("h/esc", "back")])
             } else if model.searching {
-                hintRows([("esc", "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"), ("^v", "preview"),
-                          ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "kind")])
+                hintRows(searchHints)
             } else {
                 hints
             }
@@ -149,10 +148,22 @@ struct PanelView: View {
     }
 
     private var hints: some View {
-        let pairs = [("↵", "paste"), ("j/k", "move"), ("i", "search"), ("y", "copy"), ("l", "actions"),
-                     ("v", "preview"), ("P", "pin"), ("d", "del"), ("T/I", "text/img"), ("C", "clear"),
-                     ("esc", "close")]
-        return hintRows(pairs)
+        let k = model.keys
+        let pairs = [(k.label("paste"), "paste"), (k.labels("down", "up"), "move"), (k.label("search"), "search"),
+                     (k.label("copy"), "copy"), (k.label("menu"), "actions"), (k.label("preview"), "preview"),
+                     (k.label("pin"), "pin"), (k.label("delete"), "del"), (k.labels("filter_text", "filter_image"), "text/img"),
+                     (k.label("clear"), "clear"), (k.label("quit"), "close")]
+        return hintRows(pairs.filter { !$0.0.isEmpty })
+    }
+
+    /// While typing a filter: its insert-mode keys (the ones that don't
+    /// type text), the line editing keys, and the search syntax.
+    private var searchHints: [(String, String)] {
+        let k = model.keys
+        let pairs = [(k.insertLabel("normal"), "normal"), ("↑↓", "move"), ("^w", "word"), ("^u", "clear"),
+                     (k.insertLabel("preview"), "preview"),
+                     ("'", "exact"), ("!", "not"), ("^", "prefix"), ("is:", "kind")]
+        return pairs.filter { !$0.0.isEmpty }
     }
 
     /// Hints as a grid of keycaps: two rows, columns lined up and spread
@@ -415,7 +426,7 @@ struct MenuView: View {
                 HStack {
                     Text(entry.title).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(entry.key)
+                    Text(entry.key(model.keys))
                         .font(.system(size: model.metrics.small, design: .monospaced))
                         .foregroundStyle(selected ? Color.barText.opacity(0.8) : Color.secondary)
                 }
