@@ -169,6 +169,9 @@ final class PanelController: NSObject, NSWindowDelegate {
             if ctrl && ch.lowercased() == "w" { m.deleteWord(); return true }
             if ctrl && ch.lowercased() == "u" { m.clearQuery(); return true }
             if let cmd = m.keys.command(for: e, insert: true) {
+                // Moving (ctrl+n/p, arrows…) leaves insert mode, keeping the
+                // filter, as in the TUI: the next j/k then moves, not types.
+                if ["down", "up", "page_down", "page_up"].contains(cmd) { run("normal") }
                 run(cmd)
                 return true
             }
