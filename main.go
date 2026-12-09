@@ -342,7 +342,8 @@ func secureCopy(args []string) int {
 // writes to it) rather than input.
 const pipedGrace = 200 * time.Millisecond
 
-// pipedInput reads stdin when it's a pipe or a file, minus one trailing
+// pipedInput reads stdin when it's a pipe, a socket (libuv, so Neovim's
+// vim.system, hands stdin over as one) or a file, minus one trailing
 // newline. piped is false for a terminal, /dev/null, or a pipe that stays
 // silent past pipedGrace, unless force says to wait for it.
 func pipedInput(force bool) (text []byte, piped bool, err error) {
@@ -350,7 +351,7 @@ func pipedInput(force bool) (text []byte, piped bool, err error) {
 	if err != nil {
 		return nil, false, nil
 	}
-	if !force && fi.Mode()&(os.ModeNamedPipe) == 0 && !fi.Mode().IsRegular() {
+	if !force && fi.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 && !fi.Mode().IsRegular() {
 		return nil, false, nil // a terminal or /dev/null: copy the selection
 	}
 	type result struct {

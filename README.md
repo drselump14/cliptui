@@ -202,7 +202,20 @@ pasted with it would submit the form). From a terminal it waits for the
 pipe however long the command takes. Without one (run by skhd or
 Hammerspoon), a pipe silent for 200ms counts as no input, because hotkey
 tools such as Hammerspoon's `hs.task` open a stdin pipe they never write
-to; `-` makes it wait anyway.
+to; `-` makes it wait anyway. A socket on stdin counts as a pipe, so
+Neovim's `vim.system` (libuv hands stdin over as a socket) works too:
+
+```lua
+-- visual mode: secure-copy the selection
+vim.keymap.set("x", "<leader>Y", function()
+  local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = vim.fn.mode() })
+  vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+  vim.system({ "cliptui", "secure-copy", "-clear", "30s" }, { stdin = table.concat(lines, "\n") })
+end)
+```
+
+The hotkey can't do this: in a terminal ⌘C copies the terminal's own
+selection, not Neovim's visual selection.
 
 - To press ⌘C, the app that runs it (Hammerspoon, skhd, your terminal) needs
   Accessibility access: System Settings > Privacy & Security >
