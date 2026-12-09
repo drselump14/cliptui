@@ -22,6 +22,7 @@ func TestBuiltin(t *testing.T) {
 		{"sk-" + strings.Repeat("a1B2", 10), "secret"},
 		{"ghp_" + strings.Repeat("x", 36), "secret"},
 		{"AKIA" + strings.Repeat("Z", 16), "secret"},
+		{"AGE-SECRET-KEY-1" + strings.Repeat("QPZRY9X8GF", 5) + "2TVDW0S3", "secret"},
 		{"-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----", "secret"},
 		{"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.sig_part", "secret"},
 		{"Tr0ub4dor&3xyz", "secret"}, // password-like: all four classes

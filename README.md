@@ -499,7 +499,7 @@ Built-in rules (`builtin_rules = false` at the top level turns them off):
 
 | Rule | Matches | Does |
 | --- | --- | --- |
-| `secret` | API keys and tokens in well-known formats (OpenAI/Anthropic `sk-`, Stripe, GitHub, GitLab, Slack, AWS, Google, JWTs, PEM private keys), and password-like strings: one 12–64 character word with lower and upper case letters, digits and symbols | `mask` |
+| `secret` | API keys and tokens in well-known formats (OpenAI/Anthropic `sk-`, Stripe, GitHub, GitLab, Slack, AWS, Google, JWTs, age and PEM private keys), and password-like strings: one 12–64 character word with lower and upper case letters, digits and symbols | `mask` |
 | `html` | text that starts with an HTML tag or doctype and ends with `>` | `preview = "html"` |
 | `url` | a single `http(s)://` URL | nothing; it's there for `rule = "url"` actions |
 

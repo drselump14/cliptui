@@ -36,6 +36,7 @@ var Builtin = []config.Rule{
 			`AKIA[0-9A-Z]{16}`,                                           // AWS access key id
 			`AIza[0-9A-Za-z_-]{35}`,                                      // Google API key
 			`eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`, // JWT
+			`AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}`,                       // age identity (bech32)
 			`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*`,
 		}, "|") + `)\s*$`,
 		Mask: true,
