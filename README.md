@@ -192,16 +192,17 @@ managers and sync tools that honor the convention. Paste it as usual.
 cliptui secure-copy                  # the front app's selection (presses ⌘C):
                                      # bind this to a global hotkey
 echo "$TOKEN" | cliptui secure-copy  # what's piped in, like pbcopy
-op read op://vault/item/password | cliptui secure-copy -   # wait for a slow command
+mix phx.gen.secret | cliptui secure-copy   # slow commands too
 cliptui secure-copy -clear 30s       # either way, empty the clipboard 30s later
                                      # unless you've copied something else
 ```
 
 Piped input loses one trailing newline (`echo` adds one; a password
-pasted with it would submit the form). A pipe that stays silent for
-200ms counts as no input, because hotkey tools such as Hammerspoon's
-`hs.task` open a stdin pipe they never write to; `-` waits for it
-however long it takes.
+pasted with it would submit the form). From a terminal it waits for the
+pipe however long the command takes. Without one (run by skhd or
+Hammerspoon), a pipe silent for 200ms counts as no input, because hotkey
+tools such as Hammerspoon's `hs.task` open a stdin pipe they never write
+to; `-` makes it wait anyway.
 
 - To press ⌘C, the app that runs it (Hammerspoon, skhd, your terminal) needs
   Accessibility access: System Settings > Privacy & Security >

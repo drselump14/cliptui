@@ -364,7 +364,10 @@ func pipedInput(force bool) (text []byte, piped bool, err error) {
 		first <- result{buf[:n], err}
 	}()
 	var r result
-	if force {
+	if force || hasTTY() {
+		// Run from a shell pipeline: the command before us may take its
+		// time (mix, a password CLI), so wait for it. Hotkey tools have
+		// no controlling terminal, so their idle pipe still times out.
 		r = <-first
 	} else {
 		select {
@@ -386,6 +389,17 @@ func pipedInput(force bool) (text []byte, piped bool, err error) {
 	text = bytes.TrimSuffix(text, []byte("\n"))
 	text = bytes.TrimSuffix(text, []byte("\r"))
 	return text, true, nil
+}
+
+// hasTTY reports whether the process has a controlling terminal, as it
+// does in a shell pipeline and doesn't when skhd or Hammerspoon runs it.
+func hasTTY() bool {
+	f, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
 }
 
 // clearAfter is secure-copy's detached helper: _clear-after COUNT DURATION.
